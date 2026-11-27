@@ -1,0 +1,12 @@
+.env
+*.local
+node_modules/
+dist/
+backend/bin/
+*.exe
+*.test
+*.out
+.idea/
+.vscode/
+.DS_Store
+*.tsbuildinfo
