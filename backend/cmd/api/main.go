@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/procura/procura/backend/internal/config"
+	"github.com/procura/procura/backend/internal/modules/identity"
+	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/database"
 	"github.com/procura/procura/backend/internal/platform/logger"
 	"github.com/procura/procura/backend/internal/server"
@@ -39,9 +41,12 @@ func run() error {
 	}
 	defer pool.Close()
 
+	tokens := auth.NewTokenIssuer(cfg.JWTSecret, 15*time.Minute)
+	identityHandler := identity.NewHandler(identity.NewService(pool, tokens), tokens, log)
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           server.NewRouter(log, pool),
+		Handler:           server.NewRouter(log, pool, identityHandler.Mount),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

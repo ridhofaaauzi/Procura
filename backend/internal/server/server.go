@@ -18,7 +18,8 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-func NewRouter(log *slog.Logger, db Pinger) http.Handler {
+// mounts mendaftarkan route modul pada /api/v1.
+func NewRouter(log *slog.Logger, db Pinger, mounts ...func(chi.Router)) http.Handler {
 	r := chi.NewRouter()
 	r.Use(httpx.RequestID, httpx.Recover(log), httpx.Logging(log))
 
@@ -36,9 +37,10 @@ func NewRouter(log *slog.Logger, db Pinger) http.Handler {
 	})
 
 	r.Route("/api/v1", func(api chi.Router) {
-		// TODO(Identity): mount auth, organization, membership.
 		// Semua route privat wajib melewati middleware authn + tenant context (NFR-01, NFR-02).
-		_ = api
+		for _, m := range mounts {
+			m(api)
+		}
 	})
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {

@@ -21,5 +21,20 @@ go run ./cmd/api
 ```
 Frontend: `cd frontend; npm install; npm run dev`
 
+## API Identity (`/api/v1`)
+| Method | Path | Auth | Fungsi |
+|---|---|---|---|
+| POST | `/auth/register` | - | Buat user + organisasi (role owner) |
+| POST | `/auth/login` | - | Login; `organization_id` opsional |
+| POST | `/auth/refresh` | - | Rotasi refresh token |
+| POST | `/auth/switch-org` | - | Pindah organisasi aktif (butuh `refresh_token`) |
+| POST | `/auth/logout` | - | Cabut refresh token |
+| GET | `/me` | Bearer | Profil dan daftar membership |
+| POST | `/invitations` | Bearer (owner/admin) | Buat undangan |
+| POST | `/invitations/accept` | opsional | Terima undangan |
+
+Test integrasi memakai database terpisah (`TEST_DATABASE_URL`, lihat `.env.example`):
+`docker exec procura-db-1 psql -U procura -d procura -c "CREATE DATABASE procura_test"`
+
 ## Status
-Tahap Foundation selesai. Berikutnya: Identity (PRD bagian 11.1). Skema bisnis menunggu validasi Physical Database Schema; open question TBD-01 s.d. TBD-12 di PRD bagian 12.2.
+Foundation dan Identity selesai. Berikutnya: Authorization (RBAC, grant/deny, tenant isolation) (PRD bagian 11.1). Skema bisnis menunggu validasi Physical Database Schema; open question TBD-01 s.d. TBD-12 di PRD bagian 12.2.

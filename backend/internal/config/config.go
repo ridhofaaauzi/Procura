@@ -76,8 +76,8 @@ func Load() (Config, error) {
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL wajib diisi")
 	}
-	if cfg.Env == "production" && cfg.JWTSecret == "" {
-		return Config{}, errors.New("JWT_SECRET wajib diisi pada production")
+	if len(cfg.JWTSecret) < 32 {
+		return Config{}, errors.New("JWT_SECRET wajib diisi minimal 32 karakter")
 	}
 	return cfg, nil
 }

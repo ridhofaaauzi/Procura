@@ -23,6 +23,7 @@ jobs:
           --health-timeout 3s --health-retries 10
     env:
       DATABASE_URL: postgres://procura:procura_dev@localhost:5432/procura?sslmode=disable
+      TEST_DATABASE_URL: postgres://procura:procura_dev@localhost:5432/procura?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -30,6 +31,8 @@ jobs:
           go-version-file: backend/go.mod
       - run: go vet ./...
       - run: go test ./...
+        env:
+          JWT_SECRET: ci-secret-ci-secret-ci-secret-ci-1
       - run: go run ./cmd/migrate up
 
   frontend:
