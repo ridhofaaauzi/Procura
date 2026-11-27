@@ -33,7 +33,9 @@ func setup(t *testing.T) *identity.Service {
 	return identity.NewService(pool, auth.NewTokenIssuer("test-secret-test-secret-test-secret-1", time.Minute))
 }
 
-func email(prefix string) string { return fmt.Sprintf("%s-%d@example.com", prefix, time.Now().UnixNano()) }
+func email(prefix string) string {
+	return fmt.Sprintf("%s-%d@example.com", prefix, time.Now().UnixNano())
+}
 
 func register(t *testing.T, s *identity.Service, em, org string) *identity.Session {
 	t.Helper()
@@ -179,15 +181,5 @@ func TestTenantIsolationOnSwitchAndInvite(t *testing.T) {
 	forged := auth.Principal{UserID: pa.UserID, OrgID: pb.OrgID, MembershipID: pb.MembershipID}
 	if err := s.Authenticate(ctx, forged); !errors.Is(err, identity.ErrUnauthenticated) {
 		t.Fatalf("forged principal harus ditolak, got %v", err)
-	}
-	// non-admin tidak boleh mengundang
-	inv, _ := s.CreateInvitation(ctx, pb, email("member"), "requester")
-	member, err := s.AcceptInvitation(ctx, identity.AcceptInput{Token: inv.Token, Password: "password-panjang-1", FullName: "M"}, identity.Meta{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	pm, _ := tokens.Parse(member.AccessToken)
-	if _, err := s.CreateInvitation(ctx, pm, email("z"), "finance"); !errors.Is(err, identity.ErrForbidden) {
-		t.Fatalf("requester tidak boleh mengundang, got %v", err)
 	}
 }

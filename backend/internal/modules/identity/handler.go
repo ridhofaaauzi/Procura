@@ -1,7 +1,6 @@
 package identity
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -15,22 +14,21 @@ import (
 	"github.com/procura/procura/backend/internal/platform/httpx"
 )
 
+// Authorizer dipenuhi modul access: penegakan permission dan guard eskalasi role.
+type Authorizer interface {
+	Require(code string) func(http.Handler) http.Handler
+	CanAssignRole(r *http.Request, p auth.Principal, roleCode string) error
+}
+
 type Handler struct {
 	svc    *Service
 	tokens *auth.TokenIssuer
 	log    *slog.Logger
+	authz  Authorizer
 }
 
-func NewHandler(svc *Service, tokens *auth.TokenIssuer, log *slog.Logger) *Handler {
-	return &Handler{svc: svc, tokens: tokens, log: log}
-}
-
-type ctxKey struct{}
-
-// PrincipalFrom mengambil identitas terautentikasi dari context request.
-func PrincipalFrom(ctx context.Context) (auth.Principal, bool) {
-	p, ok := ctx.Value(ctxKey{}).(auth.Principal)
-	return p, ok
+func NewHandler(svc *Service, tokens *auth.TokenIssuer, log *slog.Logger, authz Authorizer) *Handler {
+	return &Handler{svc: svc, tokens: tokens, log: log, authz: authz}
 }
 
 // Mount mendaftarkan route Identity pada router /api/v1.
@@ -45,7 +43,7 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Group(func(pr chi.Router) {
 		pr.Use(h.Authn)
 		pr.Get("/me", h.me)
-		pr.Post("/invitations", h.createInvitation)
+		pr.With(h.authz.Require("member.invite")).Post("/invitations", h.createInvitation)
 	})
 }
 
@@ -57,7 +55,7 @@ func (h *Handler) Authn(next http.Handler) http.Handler {
 			httpx.Error(w, r, http.StatusUnauthorized, "unauthenticated", ErrUnauthenticated.Error())
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, p)))
+		next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
 	})
 }
 
@@ -135,18 +133,22 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
-	p, _ := PrincipalFrom(r.Context())
+	p, _ := auth.PrincipalFrom(r.Context())
 	prof, err := h.svc.Me(r.Context(), p)
 	h.respond(w, r, http.StatusOK, prof, err)
 }
 
 func (h *Handler) createInvitation(w http.ResponseWriter, r *http.Request) {
-	p, _ := PrincipalFrom(r.Context())
+	p, _ := auth.PrincipalFrom(r.Context())
 	var in struct {
 		Email string `json:"email"`
 		Role  string `json:"role"`
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	if err := h.authz.CanAssignRole(r, p, in.Role); err != nil {
+		httpx.Error(w, r, http.StatusForbidden, "forbidden", "tidak boleh mengundang dengan role tersebut")
 		return
 	}
 	inv, err := h.svc.CreateInvitation(r.Context(), p, in.Email, in.Role)

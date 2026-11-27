@@ -12,6 +12,9 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
+// migrationLockID: kunci advisory tetap untuk serialisasi migration.
+const migrationLockID = 727_001
+
 func NewPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -43,5 +46,17 @@ func Migrate(url, dir, command string) error {
 	if err := goose.SetDialect("postgres"); err != nil {
 		return err
 	}
-	return goose.RunContext(context.Background(), command, db, dir)
+	// Advisory lock pada satu koneksi: mencegah migration berjalan bersamaan
+	// (mis. beberapa instance start berbarengan, atau paket test paralel).
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "SELECT pg_advisory_lock($1)", migrationLockID); err != nil {
+		return err
+	}
+	defer conn.ExecContext(ctx, "SELECT pg_advisory_unlock($1)", migrationLockID) //nolint:errcheck
+	return goose.RunContext(ctx, command, db, dir)
 }

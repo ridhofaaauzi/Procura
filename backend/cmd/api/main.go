@@ -10,7 +10,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/procura/procura/backend/internal/config"
+	"github.com/procura/procura/backend/internal/modules/access"
 	"github.com/procura/procura/backend/internal/modules/identity"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/database"
@@ -42,11 +45,13 @@ func run() error {
 	defer pool.Close()
 
 	tokens := auth.NewTokenIssuer(cfg.JWTSecret, 15*time.Minute)
-	identityHandler := identity.NewHandler(identity.NewService(pool, tokens), tokens, log)
+	accessHandler := access.NewHandler(access.NewService(pool), log)
+	identityHandler := identity.NewHandler(identity.NewService(pool, tokens), tokens, log, accessHandler)
 
 	srv := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           server.NewRouter(log, pool, identityHandler.Mount),
+		Addr: cfg.HTTPAddr,
+		Handler: server.NewRouter(log, pool, identityHandler.Mount,
+			func(r chi.Router) { accessHandler.Mount(r, identityHandler.Authn) }),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

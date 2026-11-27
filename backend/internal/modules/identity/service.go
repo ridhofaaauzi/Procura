@@ -132,6 +132,11 @@ func (s *Service) createOrganization(ctx context.Context, tx dbtx, name string) 
 		if r.Code == "owner" {
 			ownerRoleID = id
 		}
+		// salin template permission default untuk role sistem ini
+		if _, err = tx.Exec(ctx, `INSERT INTO role_permissions (organization_id, role_id, permission_code)
+			SELECT $1, $2, permission_code FROM role_template_permissions WHERE role_code=$3`, orgID, id, r.Code); err != nil {
+			return
+		}
 	}
 	return
 }
@@ -351,20 +356,11 @@ type Invitation struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// CreateInvitation: sementara hanya role owner/admin (digantikan permission pada tahap Authorization).
+// CreateInvitation: pemeriksaan permission (member.invite) dan eskalasi role dilakukan di lapisan HTTP (modul access).
 func (s *Service) CreateInvitation(ctx context.Context, p auth.Principal, email, roleCode string) (*Invitation, error) {
 	email = normalizeEmail(email)
 	if !validEmail(email) || roleCode == "" || roleCode == "owner" {
 		return nil, ErrInvalidInput
-	}
-	var callerRole string
-	if err := s.db.QueryRow(ctx, `SELECT r.code FROM memberships m JOIN roles r
-		ON r.organization_id=m.organization_id AND r.id=m.role_id WHERE m.id=$1 AND m.organization_id=$2`,
-		p.MembershipID, p.OrgID).Scan(&callerRole); err != nil {
-		return nil, err
-	}
-	if callerRole != "owner" && callerRole != "admin" {
-		return nil, ErrForbidden
 	}
 	var roleID string
 	if err := s.db.QueryRow(ctx, `SELECT id FROM roles WHERE organization_id=$1 AND code=$2`, p.OrgID, roleCode).Scan(&roleID); err != nil {
