@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/procura/procura/backend/internal/modules/audit"
 	"github.com/procura/procura/backend/internal/platform/httpx"
 )
 
@@ -21,7 +22,7 @@ type Pinger interface {
 // mounts mendaftarkan route modul pada /api/v1.
 func NewRouter(log *slog.Logger, db Pinger, mounts ...func(chi.Router)) http.Handler {
 	r := chi.NewRouter()
-	r.Use(httpx.RequestID, httpx.Recover(log), httpx.Logging(log))
+	r.Use(httpx.RequestID, audit.Middleware, httpx.Recover(log), httpx.Logging(log))
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})

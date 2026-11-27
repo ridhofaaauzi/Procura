@@ -47,8 +47,14 @@ Frontend: `cd frontend; npm install; npm run dev`
 Aturan: `efektif = (role ∪ grant) − deny` (deny menang, TBD-01). Owner selalu penuh dan tidak bisa diubah/di-deny.
 Pemanggil hanya boleh memberi permission yang ia miliki (anti eskalasi).
 
+## Audit Trail (`GET /api/v1/audit-logs`, permission `audit.read`)
+Filter: `action`, `entity_type`, `entity_id`, `actor_user_id`, `from`, `to` (RFC3339); pagination: `limit` (maks 100) dan `cursor` (dari `next_cursor`).
+Tabel `audit_logs` bersifat append-only (trigger menolak UPDATE, DELETE, TRUNCATE). Pencatatan dilakukan dalam transaksi yang sama dengan perubahan data; jika audit gagal, perubahan dibatalkan.
+Event tercatat: `user.register`, `organization.create`, `auth.login`, `auth.login_failed`, `auth.logout`, `auth.switch_org`, `auth.refresh_reuse_detected`, `invitation.create`, `invitation.accept`, `membership.create`, `membership.role_change`, `role.permissions_update`, `permission.override_set`, `permission.override_remove`.
+Modul baru wajib memanggil `audit.Record(ctx, tx, ...)` untuk aksi create, update, submit, approve, reject (FR-AUD-01).
+
 Test integrasi memakai database terpisah (`TEST_DATABASE_URL`, lihat `.env.example`):
 `docker exec procura-db-1 psql -U procura -d procura -c "CREATE DATABASE procura_test"`
 
 ## Status
-Foundation, Identity, dan Authorization selesai. Berikutnya: Procurement core (departemen, vendor, budget, PR) (PRD bagian 11.1). Skema bisnis menunggu validasi Physical Database Schema; open question TBD-01 s.d. TBD-12 di PRD bagian 12.2.
+Foundation, Identity, Authorization, dan Audit Trail selesai. Berikutnya: Procurement core (departemen, vendor, budget, PR) (PRD bagian 11.1). Skema bisnis menunggu validasi Physical Database Schema; open question TBD-01 s.d. TBD-12 di PRD bagian 12.2.

@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/procura/procura/backend/internal/modules/audit"
 	"github.com/procura/procura/backend/internal/platform/auth"
 )
 
@@ -278,6 +279,25 @@ func (s *Service) SetRolePermissions(ctx context.Context, p auth.Principal, role
 			return err
 		}
 	}
+	want := map[string]bool{}
+	for _, perm := range perms {
+		want[perm] = true
+	}
+	removed := []string{}
+	for c := range current {
+		if !want[c] {
+			removed = append(removed, c)
+		}
+	}
+	sort.Strings(removed)
+	if added == nil {
+		added = []string{}
+	}
+	sort.Strings(added)
+	if err := audit.Record(ctx, tx, actorEntry(p, "role.permissions_update", "role", roleID,
+		map[string]any{"role": code, "added": added, "removed": removed})); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
@@ -333,15 +353,18 @@ func (s *Service) ChangeMemberRole(ctx context.Context, p auth.Principal, member
 	if err := s.CanAssignRole(ctx, p, roleCode); err != nil {
 		return err
 	}
-	tag, err := s.db.Exec(ctx, `UPDATE memberships SET role_id=(SELECT id FROM roles WHERE organization_id=$2 AND code=$3), updated_at=now()
-		WHERE id=$1 AND organization_id=$2`, membershipID, p.OrgID, roleCode)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE memberships SET role_id=(SELECT id FROM roles WHERE organization_id=$2 AND code=$3), updated_at=now()
+			WHERE id=$1 AND organization_id=$2`, membershipID, p.OrgID, roleCode)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return audit.Record(ctx, tx, actorEntry(p, "membership.role_change", "membership", membershipID,
+			map[string]any{"from": cur, "to": roleCode}))
+	})
 }
 
 type Override struct {
@@ -402,11 +425,16 @@ func (s *Service) SetOverride(ctx context.Context, p auth.Principal, membershipI
 			return err
 		}
 	}
-	_, err = s.db.Exec(ctx, `INSERT INTO membership_permission_overrides (organization_id, membership_id, permission_code, effect, created_by)
-		VALUES ($1,$2,$3,$4,$5)
-		ON CONFLICT (membership_id, permission_code) DO UPDATE SET effect=EXCLUDED.effect, created_by=EXCLUDED.created_by, created_at=now()`,
-		p.OrgID, membershipID, permission, effect, p.MembershipID)
-	return err
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO membership_permission_overrides (organization_id, membership_id, permission_code, effect, created_by)
+			VALUES ($1,$2,$3,$4,$5)
+			ON CONFLICT (membership_id, permission_code) DO UPDATE SET effect=EXCLUDED.effect, created_by=EXCLUDED.created_by, created_at=now()`,
+			p.OrgID, membershipID, permission, effect, p.MembershipID); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, actorEntry(p, "permission.override_set", "membership", membershipID,
+			map[string]any{"permission": permission, "effect": effect}))
+	})
 }
 
 func (s *Service) RemoveOverride(ctx context.Context, p auth.Principal, membershipID, permission string) error {
@@ -417,9 +445,32 @@ func (s *Service) RemoveOverride(ctx context.Context, p auth.Principal, membersh
 	if role == "owner" {
 		return ErrForbidden
 	}
-	_, err = s.db.Exec(ctx, `DELETE FROM membership_permission_overrides WHERE membership_id=$1 AND organization_id=$2 AND permission_code=$3`,
-		membershipID, p.OrgID, permission)
-	return err
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM membership_permission_overrides WHERE membership_id=$1 AND organization_id=$2 AND permission_code=$3`,
+			membershipID, p.OrgID, permission)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err // tidak ada yang dihapus: tidak perlu dicatat
+		}
+		return audit.Record(ctx, tx, actorEntry(p, "permission.override_remove", "membership", membershipID,
+			map[string]any{"permission": permission}))
+	})
+}
+
+func (s *Service) inTx(ctx context.Context, fn func(pgx.Tx) error) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		_ = tx.Rollback(ctx)
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func actorEntry(p auth.Principal, action, entityType, entityID string, md map[string]any) audit.Entry {
+	return audit.Entry{OrgID: p.OrgID, ActorUserID: p.UserID, ActorMembershipID: p.MembershipID,
+		Action: action, EntityType: entityType, EntityID: entityID, Metadata: md}
 }
 
 func dedupe(in []string) []string {

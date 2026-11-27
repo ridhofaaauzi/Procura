@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/procura/procura/backend/internal/modules/audit"
 	"github.com/procura/procura/backend/internal/platform/auth"
 )
 
@@ -110,6 +111,15 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, meta Meta) (*S
 			orgID, userID, ownerRoleID).Scan(&memID); err != nil {
 			return err
 		}
+		for _, e := range []audit.Entry{
+			{Action: "user.register", EntityType: "user", EntityID: userID},
+			{Action: "organization.create", EntityType: "organization", EntityID: orgID, Metadata: map[string]any{"name": in.OrganizationName}},
+		} {
+			e.OrgID, e.ActorUserID, e.ActorMembershipID = orgID, userID, memID
+			if err := audit.Record(ctx, tx, e); err != nil {
+				return err
+			}
+		}
 		sess, err = s.issueSession(ctx, tx, auth.Principal{UserID: userID, OrgID: orgID, MembershipID: memID}, meta)
 		return err
 	})
@@ -159,13 +169,23 @@ func (s *Service) Login(ctx context.Context, email, password, orgID string, meta
 	}
 	ok, _ := auth.VerifyPassword(password, hash)
 	if !ok || status != "active" {
+		_ = audit.Record(ctx, s.db, audit.Entry{ActorUserID: userID, Action: "auth.login_failed", EntityType: "user", EntityID: userID})
 		return nil, ErrInvalidCredentials
 	}
-	p, err := s.pickMembership(ctx, s.db, userID, orgID)
-	if err != nil {
-		return nil, err
-	}
-	return s.issueSession(ctx, s.db, p, meta)
+	var sess *Session
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		p, err := s.pickMembership(ctx, tx, userID, orgID)
+		if err != nil {
+			return err
+		}
+		sess, err = s.issueSession(ctx, tx, p, meta)
+		if err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, ActorUserID: userID, ActorMembershipID: p.MembershipID,
+			Action: "auth.login", EntityType: "user", EntityID: userID})
+	})
+	return sess, err
 }
 
 // pickMembership memilih membership aktif: organisasi yang diminta, atau yang terbaru.
@@ -244,9 +264,19 @@ func (s *Service) rotate(ctx context.Context, refreshToken, newOrgID string, met
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=now(),
-			replaced_by=(SELECT id FROM refresh_tokens WHERE token_hash=$2) WHERE id=$1`, id, hashToken(sess.RefreshToken))
-		return err
+		if _, err = tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=now(),
+			replaced_by=(SELECT id FROM refresh_tokens WHERE token_hash=$2) WHERE id=$1`, id, hashToken(sess.RefreshToken)); err != nil {
+			return err
+		}
+		if newOrgID != "" {
+			md := map[string]any{}
+			if orgID != nil {
+				md["from_organization_id"] = *orgID
+			}
+			return audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, ActorUserID: userID, ActorMembershipID: p.MembershipID,
+				Action: "auth.switch_org", EntityType: "organization", EntityID: p.OrgID, Metadata: md})
+		}
+		return nil
 	})
 	if errors.Is(err, errReuse) {
 		// transaksi di-rollback oleh inTx; ulangi pencabutan di luar transaksi
@@ -259,13 +289,32 @@ func (s *Service) rotate(ctx context.Context, refreshToken, newOrgID string, met
 var errReuse = errors.New("refresh token reuse")
 
 func (s *Service) revokeAllForToken(ctx context.Context, refreshToken string) {
-	_, _ = s.db.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=now() WHERE revoked_at IS NULL AND user_id=
-		(SELECT user_id FROM refresh_tokens WHERE token_hash=$1)`, hashToken(refreshToken))
+	var userID string
+	if err := s.db.QueryRow(ctx, `SELECT user_id FROM refresh_tokens WHERE token_hash=$1`, hashToken(refreshToken)).Scan(&userID); err != nil {
+		return
+	}
+	_, _ = s.db.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=now() WHERE revoked_at IS NULL AND user_id=$1`, userID)
+	_ = audit.Record(ctx, s.db, audit.Entry{ActorUserID: userID, Action: "auth.refresh_reuse_detected", EntityType: "user", EntityID: userID})
 }
 
 func (s *Service) Logout(ctx context.Context, refreshToken string) error {
-	_, err := s.db.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL`, hashToken(refreshToken))
-	return err
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		var userID string
+		var orgID *string
+		err := tx.QueryRow(ctx, `UPDATE refresh_tokens SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL
+			RETURNING user_id, organization_id`, hashToken(refreshToken)).Scan(&userID, &orgID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // idempoten
+		}
+		if err != nil {
+			return err
+		}
+		e := audit.Entry{ActorUserID: userID, Action: "auth.logout", EntityType: "user", EntityID: userID}
+		if orgID != nil {
+			e.OrgID = *orgID
+		}
+		return audit.Record(ctx, tx, e)
+	})
 }
 
 func (s *Service) issueSession(ctx context.Context, q dbtx, p auth.Principal, meta Meta) (*Session, error) {
@@ -381,11 +430,19 @@ func (s *Service) CreateInvitation(ctx context.Context, p auth.Principal, email,
 	inv := &Invitation{Email: email, Role: roleCode, Token: token, ExpiresAt: s.now().Add(InvitationTTL)}
 	// undangan pending yang sudah kedaluwarsa tidak boleh menghalangi undangan baru
 	_, _ = s.db.Exec(ctx, `UPDATE invitations SET status='expired' WHERE organization_id=$1 AND email=$2 AND status='pending' AND expires_at<=now()`, p.OrgID, email)
-	if err := s.db.QueryRow(ctx, `INSERT INTO invitations (organization_id, email, role_id, token_hash, invited_by, expires_at)
-		VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, p.OrgID, email, roleID, hashToken(token), p.MembershipID, inv.ExpiresAt).Scan(&inv.ID); err != nil {
-		if isUnique(err) {
-			return nil, ErrConflict
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO invitations (organization_id, email, role_id, token_hash, invited_by, expires_at)
+			VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, p.OrgID, email, roleID, hashToken(token), p.MembershipID, inv.ExpiresAt).Scan(&inv.ID); err != nil {
+			if isUnique(err) {
+				return ErrConflict
+			}
+			return err
 		}
+		return audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, ActorUserID: p.UserID, ActorMembershipID: p.MembershipID,
+			Action: "invitation.create", EntityType: "invitation", EntityID: inv.ID,
+			Metadata: map[string]any{"email": email, "role": roleCode}})
+	})
+	if err != nil {
 		return nil, err
 	}
 	return inv, nil
@@ -450,6 +507,15 @@ func (s *Service) AcceptInvitation(ctx context.Context, in AcceptInput, meta Met
 		}
 		if _, err := tx.Exec(ctx, `UPDATE invitations SET status='accepted', accepted_at=now() WHERE id=$1`, invID); err != nil {
 			return err
+		}
+		for _, e := range []audit.Entry{
+			{Action: "invitation.accept", EntityType: "invitation", EntityID: invID},
+			{Action: "membership.create", EntityType: "membership", EntityID: memID, Metadata: map[string]any{"role_id": roleID}},
+		} {
+			e.OrgID, e.ActorUserID, e.ActorMembershipID = orgID, userID, memID
+			if err := audit.Record(ctx, tx, e); err != nil {
+				return err
+			}
 		}
 		sess, err = s.issueSession(ctx, tx, auth.Principal{UserID: userID, OrgID: orgID, MembershipID: memID}, meta)
 		return err

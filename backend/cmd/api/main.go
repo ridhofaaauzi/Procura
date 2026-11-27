@@ -14,6 +14,7 @@ import (
 
 	"github.com/procura/procura/backend/internal/config"
 	"github.com/procura/procura/backend/internal/modules/access"
+	"github.com/procura/procura/backend/internal/modules/audit"
 	"github.com/procura/procura/backend/internal/modules/identity"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/database"
@@ -46,12 +47,14 @@ func run() error {
 
 	tokens := auth.NewTokenIssuer(cfg.JWTSecret, 15*time.Minute)
 	accessHandler := access.NewHandler(access.NewService(pool), log)
+	auditHandler := audit.NewHandler(audit.NewService(pool), log)
 	identityHandler := identity.NewHandler(identity.NewService(pool, tokens), tokens, log, accessHandler)
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: server.NewRouter(log, pool, identityHandler.Mount,
-			func(r chi.Router) { accessHandler.Mount(r, identityHandler.Authn) }),
+			func(r chi.Router) { accessHandler.Mount(r, identityHandler.Authn) },
+			func(r chi.Router) { auditHandler.Mount(r, identityHandler.Authn, accessHandler.Require) }),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
