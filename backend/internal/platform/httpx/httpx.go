@@ -27,6 +27,16 @@ func JSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// Decode membaca body JSON (maks 1 MiB) ke dst; menulis 400 dan mengembalikan false jika gagal.
+func Decode(w http.ResponseWriter, r *http.Request, dst any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		Error(w, r, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
+		return false
+	}
+	return true
+}
+
 func Error(w http.ResponseWriter, r *http.Request, status int, code, message string) {
 	JSON(w, status, ErrorBody{Error: ErrorDetail{
 		Code:      code,

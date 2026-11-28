@@ -1,0 +1,122 @@
+// Package testutil: server HTTP lengkap (semua modul) untuk tes integrasi. Butuh TEST_DATABASE_URL.
+package testutil
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/procura/procura/backend/internal/config"
+	"github.com/procura/procura/backend/internal/modules/access"
+	"github.com/procura/procura/backend/internal/modules/audit"
+	"github.com/procura/procura/backend/internal/modules/department"
+	"github.com/procura/procura/backend/internal/modules/identity"
+	"github.com/procura/procura/backend/internal/modules/vendor"
+	"github.com/procura/procura/backend/internal/platform/auth"
+	"github.com/procura/procura/backend/internal/platform/database"
+	"github.com/procura/procura/backend/internal/server"
+)
+
+type Env struct{ srv *httptest.Server }
+
+type Actor struct{ Token, Org, Membership string }
+
+// New menjalankan migration lalu menyalakan server uji. migrationsDir relatif terhadap paket pemanggil.
+func New(t *testing.T, migrationsDir string) *Env {
+	t.Helper()
+	config.LoadDotEnv()
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL tidak diset")
+	}
+	if err := database.Migrate(url, migrationsDir, "up"); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	pool, err := database.NewPool(context.Background(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	tokens := auth.NewTokenIssuer("test-secret-test-secret-test-secret-1", 5*time.Minute)
+	ah := access.NewHandler(access.NewService(pool), log)
+	ih := identity.NewHandler(identity.NewService(pool, tokens), tokens, log, ah)
+	dh := department.NewHandler(department.NewService(pool), log)
+	vh := vendor.NewHandler(vendor.NewService(pool), log)
+	auh := audit.NewHandler(audit.NewService(pool), log)
+	srv := httptest.NewServer(server.NewRouter(log, pool, ih.Mount,
+		func(r chi.Router) { ah.Mount(r, ih.Authn) },
+		func(r chi.Router) { auh.Mount(r, ih.Authn, ah.Require) },
+		func(r chi.Router) { dh.Mount(r, ih.Authn, ah.Require) },
+		func(r chi.Router) { vh.Mount(r, ih.Authn, ah.Require) }))
+	t.Cleanup(srv.Close)
+	return &Env{srv}
+}
+
+// Call mengirim request ke /api/v1<path>; mengembalikan status, body JSON object (jika ada), dan body mentah.
+func (e *Env) Call(t *testing.T, method, path, token string, body any) (int, map[string]any, []byte) {
+	t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, e.srv.URL+"/api/v1"+path, rd)
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	var m map[string]any
+	_ = json.Unmarshal(raw, &m)
+	return resp.StatusCode, m, raw
+}
+
+func Uniq(p string) string { return fmt.Sprintf("%s-%d@example.com", p, time.Now().UnixNano()) }
+
+func (e *Env) member(t *testing.T, token, org string) Actor {
+	_, me, _ := e.Call(t, "GET", "/me", token, nil)
+	return Actor{Token: token, Org: org, Membership: me["memberships"].([]any)[0].(map[string]any)["membership_id"].(string)}
+}
+
+// Register membuat user + organisasi baru; aktornya adalah owner.
+func (e *Env) Register(t *testing.T, org string) Actor {
+	t.Helper()
+	st, m, raw := e.Call(t, "POST", "/auth/register", "", map[string]string{
+		"email": Uniq("own"), "password": "password-panjang-1", "full_name": "Owner", "organization_name": org})
+	if st != 201 {
+		t.Fatalf("register: %d %s", st, raw)
+	}
+	return e.member(t, m["access_token"].(string), m["organization_id"].(string))
+}
+
+// Invite menambahkan anggota baru ke organisasi owner dengan role tertentu.
+func (e *Env) Invite(t *testing.T, owner Actor, role string) Actor {
+	t.Helper()
+	st, inv, raw := e.Call(t, "POST", "/invitations", owner.Token, map[string]string{"email": Uniq(role), "role": role})
+	if st != 201 {
+		t.Fatalf("invite %s: %d %s", role, st, raw)
+	}
+	st, m, raw := e.Call(t, "POST", "/invitations/accept", "", map[string]string{
+		"token": inv["token"].(string), "password": "password-panjang-1", "full_name": role})
+	if st != 200 {
+		t.Fatalf("accept: %d %s", st, raw)
+	}
+	return e.member(t, m["access_token"].(string), owner.Org)
+}
