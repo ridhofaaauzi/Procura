@@ -193,8 +193,8 @@ FR-IAM-03Sistem mendukung custom permission grant dan deny per user membership.M
 FR-IAM-04Backend memeriksa permission pada setiap endpoint dan aksi yang dilindungi.Must
 FR-IAM-05Sistem menyediakan pengelolaan role dan permission sesuai kewenangan.Must
 FR-IAM-06Aturan resolusi grant/deny dan prioritas permission harus konsisten serta terdokumentasi.Must
-Aturan precedence custom grant/deny harus ditetapkan secara eksplisit dalam authorization design. Dokumen ini
-menetapkan keberadaan kedua jenis override, tetapi tidak mengasumsikan urutan prioritas yang belum dikonfirmasi.
+Aturan precedence custom grant/deny (TBD-01, diputuskan 28 Nov 2026): deny menang atas grant; permission efektif =
+(role ∪ grant) − deny.
 
 ## PROCURA | PRODUCT REQUIREMENTS DOCUMENT
 ## Halaman 7
@@ -230,7 +230,7 @@ FR-BUD-03Periode budget menggunakan periode tahunan.Must
 FR-BUD-04Sistem menampilkan nilai budget, nilai terpakai, dan nilai reserved.Must
 FR-BUD-05Budget di-reserve setelah seluruh approval PR selesai.Must
 FR-BUD-06Proses reservation harus atomik dan aman dari concurrent spending.Must
-FR-BUD-07Aturan pemilihan budget organisasi vs departemen dan fallback: TBD.Must
+FR-BUD-07Pemilihan budget: budget departemen saja, tanpa fallback ke budget organisasi (TBD-02, diputuskan 28 Nov 2026).Must
 
 ## PROCURA | PRODUCT REQUIREMENTS DOCUMENT
 ## Halaman 8
@@ -273,8 +273,10 @@ In ApprovalSatu atau lebih tahap approval sedang berjalan.
 ApprovedSeluruh tahap approval selesai dan seluruh approver yang diwajibkan menyetujui.
 RejectedPR ditolak; requester dapat melakukan revisi dan mengajukan ulang.
 Revised / ResubmittedPR telah diperbarui dan masuk approval cycle baru.
-Daftar status di atas merupakan status konseptual. Penamaan status final, status khusus seperti Cancelled atau Withdrawn,
-dan transisi lengkap harus ditetapkan pada workflow specification.
+Daftar status di atas merupakan status konseptual. Keputusan 28 Nov 2026 (TBD-11): status PR final adalah Draft,
+In Approval, Approved, Rejected, dan Cancelled. Submitted dan Revised/Resubmitted bukan status tersendiri; pengajuan
+ulang membentuk revision dan approval cycle baru yang kembali ke In Approval. Transisi lengkap dan aturan pembatalan
+(TBD-03, TBD-04) ditetapkan pada workflow specification.
 ## 6.2 Approval Policy
 - Sequential: approver diproses berurutan. Tahap selanjutnya tidak aktif sebelum tahap sebelumnya
 selesai sesuai aturan.
@@ -478,9 +480,9 @@ backlog.
 ## Halaman 14
 ## 12.2 Open Questions — Perlu Diputuskan
 IDPertanyaanArea
-TBD-01Apa aturan precedence antara custom grant dan custom deny?Authorization
-TBD-02Apakah budget department selalu menjadi sumber utama atau dapat fallback ke
-organization-wide budget?
+TBD-01 [DIPUTUSKAN 28 Nov 2026] Apa aturan precedence antara custom grant dan custom deny? Keputusan: deny menang; efektif = (role ∪ grant) − deny. Authorization
+TBD-02 [DIPUTUSKAN 28 Nov 2026] Apakah budget department selalu menjadi sumber utama atau dapat fallback ke
+organization-wide budget? Keputusan: budget departemen saja, tanpa fallback; reservation ditolak jika budget departemen tidak ada atau tidak cukup.
 ## Budget
 TBD-03Bagaimana reservation dilepas ketika PR dibatalkan, direvisi setelah approved,
 atau PO dibatalkan?
@@ -491,10 +493,10 @@ TBD-06Apakah satu PO boleh menggabungkan item dari beberapa PR?PO
 TBD-07Bagaimana penanganan perubahan harga/kuantitas PO terhadap PR yang
 disetujui?
 ## PO
-TBD-08Apa aturan penomoran PR dan PO per organisasi/tahun?Document numbering
+TBD-08 [DIPUTUSKAN 28 Nov 2026] Apa aturan penomoran PR dan PO per organisasi/tahun? Keputusan: format PR-2026-00001 dan PO-2026-00001, urutan per organisasi per tahun, dengan counter ber-row-lock agar aman dari request bersamaan. Document numbering
 TBD-09Apa batas ukuran file, tipe attachment, dan retensi dokumen?Attachment
 TBD-10Apa target SLA performa, availability, RPO, dan RTO?Operations
-TBD-11Apa status lengkap untuk PR, PO, invitation, dan vendor?Workflow
+TBD-11 [SEBAGIAN DIPUTUSKAN 28 Nov 2026] Apa status lengkap untuk PR, PO, invitation, dan vendor? Keputusan PR: Draft, In Approval, Approved, Rejected, Cancelled; pengajuan ulang membuat revision/approval cycle baru yang kembali ke In Approval (bukan status sendiri). Status PO dan vendor masih TBD. Workflow
 TBD-12Apakah laporan/export termasuk MVP dan format apa yang dibutuhkan?Reporting
 Open questions di atas tidak menghalangi penyusunan fondasi dan modul yang sudah memiliki keputusan final, tetapi perlu
 ditutup sebelum fitur terkait dinyatakan production-ready.
