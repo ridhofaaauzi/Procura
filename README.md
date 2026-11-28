@@ -90,8 +90,21 @@ Status: `draft`, `in_approval`, `approved`, `rejected`, `cancelled` (TBD-11). PR
 
 Aturan akses: PR hanya dibuat atas departemen aktif yang pemohonnya anggotanya; hanya pemohon yang boleh mengubah PR-nya (pemegang `pr.read_all` yang bukan pemohon mendapat 403, pihak lain 404); `pr.read` hanya memperlihatkan PR sendiri, `pr.read_all` seluruh PR organisasi. Item: kuantitas maks 3 desimal (> 0), estimasi harga maks 2 desimal, maks 200 item; total dihitung dari `ROUND(qty * harga, 2)` per baris. Event audit (juga sumber timeline): `pr.create|update|items_replace|submit|cancel`. Rancangan: [docs/schema-pr-draft.md](docs/schema-pr-draft.md).
 
+## Workflow Approval (`/api/v1`, semua butuh Bearer)
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/workflows` | `workflow.manage` |
+| PUT | `/workflows/default`, `/workflows/departments/{departmentID}` | `workflow.manage` (body: `{"stages":[{"name","approvers":[{"type":"membership","membership_id"} \| {"type":"department_manager"}]}]}`) |
+| DELETE | `/workflows/departments/{departmentID}` | `workflow.manage` |
+| GET | `/approvals/inbox` | `pr.approve` |
+| POST | `/purchase-requests/{id}/approve`, `/reject` | `pr.approve` (body opsional `{"comment"}`; reject wajib `{"reason"}`) |
+| GET | `/purchase-requests/{id}/approvals` | akses baca PR (riwayat seluruh approval cycle) |
+| POST | `/purchase-requests/{id}/revise` | `pr.create` (pemohon; hanya dari `rejected`) |
+
+Stage berurutan (sequential); semua approver dalam satu stage wajib menyetujui (parallel, All Approvers Required). Submit memakai workflow departemen, jika tidak ada pakai default, jika tidak ada keduanya 422. Saat submit, workflow disalin sebagai snapshot ke approval cycle (perubahan workflow tidak memengaruhi cycle berjalan); `department_manager` diresolusi saat itu; pemohon tidak pernah menjadi approver PR-nya (stage kosong akibat itu di-skip, tanpa approver sama sekali submit ditolak). Keputusan tidak dapat diubah (trigger database) dan semua serial per PR lewat row lock, sehingga keputusan ganda atau di luar giliran 409. Reject mengakhiri cycle (PR `rejected`); pemohon `revise` (revision n+1 salinan, status `draft`, nomor tetap) lalu `submit` untuk cycle baru, sedangkan revision dan cycle lama tetap utuh. Approval terakhir dan reservation budget satu transaksi: jika budget departemen tidak ada/kurang, approval terakhir ditolak (409 `budget_unavailable`) dan PR tetap `in_approval`. Cancel dari `in_approval` menutup cycle. Pihak yang punya task approval boleh membaca PR terkait. Event audit/timeline: `pr.approval_start|approve|reject|approved|revise`, `workflow.save|delete`. Rancangan: [docs/schema-workflow-draft.md](docs/schema-workflow-draft.md).
+
 Test integrasi memakai database terpisah (`TEST_DATABASE_URL`, lihat `.env.example`):
 `docker exec procura-db-1 psql -U procura -d procura -c "CREATE DATABASE procura_test"`
 
 ## Status
-Foundation, Identity, Authorization, Audit Trail, Departemen, Vendor, dan Budget (termasuk reservation atomik) selesai. Purchase Request (draft, item, submit, cancel) selesai. Berikutnya: Workflow (approval cycle sequential/parallel, reject dan pengajuan ulang sebagai revision baru, reservation budget setelah approval akhir; PRD bagian 11.1). Skema bisnis menunggu validasi Physical Database Schema; open question di PRD bagian 12.2 (TBD-01, 02, 08 sudah diputuskan, TBD-11 sebagian).
+Foundation, Identity, Authorization, Audit Trail, Departemen, Vendor, dan Budget (termasuk reservation atomik) selesai. Purchase Request (draft, item, submit, cancel) selesai. Workflow approval (sequential/parallel, reject, pengajuan ulang, reservation budget saat approval akhir) selesai. Berikutnya: Quotation dan multi-PO (PRD bagian 11.1), lalu notifikasi dan frontend. Skema bisnis menunggu validasi Physical Database Schema; open question di PRD bagian 12.2 (TBD-01, 02, 08 sudah diputuskan, TBD-11 sebagian).

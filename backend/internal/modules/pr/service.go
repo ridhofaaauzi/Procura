@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/procura/procura/backend/internal/modules/approval"
 	"github.com/procura/procura/backend/internal/modules/audit"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/dbx"
@@ -47,13 +48,14 @@ type Permissions interface {
 }
 
 type Service struct {
-	db    *pgxpool.Pool
-	perms Permissions
-	now   func() time.Time
+	db        *pgxpool.Pool
+	perms     Permissions
+	approvals *approval.Service
+	now       func() time.Time
 }
 
-func NewService(db *pgxpool.Pool, perms Permissions) *Service {
-	return &Service{db: db, perms: perms, now: time.Now}
+func NewService(db *pgxpool.Pool, perms Permissions, approvals *approval.Service) *Service {
+	return &Service{db: db, perms: perms, approvals: approvals, now: time.Now}
 }
 
 type PR struct {
@@ -266,15 +268,29 @@ func (s *Service) header(ctx context.Context, q interface {
 		return nil, err
 	}
 	if pr.RequesterMembershipID != p.MembershipID {
-		all, err := s.seeAll(ctx, p)
+		ok, err := s.canViewOthers(ctx, p, id)
 		if err != nil {
 			return nil, err
 		}
-		if !all {
+		if !ok {
 			return nil, ErrNotFound
 		}
 	}
 	return pr, nil
+}
+
+// canViewOthers: PR milik orang lain boleh dibaca oleh pemegang pr.read_all dan oleh pihak yang
+// memiliki task approval pada PR tersebut (W14).
+func (s *Service) canViewOthers(ctx context.Context, p auth.Principal, prID string) (bool, error) {
+	all, err := s.seeAll(ctx, p)
+	if err != nil || all {
+		return all, err
+	}
+	var involved bool
+	err = s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM approval_tasks t JOIN approval_cycles c
+		ON c.organization_id=t.organization_id AND c.id=t.cycle_id
+		WHERE c.purchase_request_id=$1 AND t.membership_id=$2 AND t.organization_id=$3)`, prID, p.MembershipID, p.OrgID).Scan(&involved)
+	return involved, err
 }
 
 func (s *Service) revision(ctx context.Context, orgID, prID string, no int) (*Revision, error) {
@@ -539,11 +555,11 @@ func (s *Service) lockOwned(ctx context.Context, tx pgx.Tx, p auth.Principal, id
 		return nil, err
 	}
 	if requester != p.MembershipID {
-		all, err := s.seeAll(ctx, p)
+		ok, err := s.canViewOthers(ctx, p, id)
 		if err != nil {
 			return nil, err
 		}
-		if all {
+		if ok {
 			return nil, ErrForbidden
 		}
 		return nil, ErrNotFound
@@ -711,10 +727,63 @@ func (s *Service) Submit(ctx context.Context, p auth.Principal, id string) (*Det
 	if err := s.record(ctx, tx, p, "pr.submit", id, map[string]any{"number": *number, "revision_no": l.revisionNo, "total_amount": total}); err != nil {
 		return nil, err
 	}
+	// Snapshot workflow dan buka approval cycle; gagal (tanpa workflow/approver) membatalkan seluruh submit,
+	// termasuk nomor yang baru diambil.
+	if err := s.approvals.Start(ctx, tx, p, approval.StartInput{PRID: id, RevisionID: l.revisionID, RevisionNo: l.revisionNo,
+		DepartmentID: l.departmentID, RequesterMembershipID: p.MembershipID, FiscalYear: s.now().UTC().Year()}); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return s.Get(ctx, p, id)
+}
+
+// Revise membuat revision berikutnya (salinan revision yang ditolak) agar dapat diedit lalu disubmit ulang
+// (FR-PR-05/06). Nomor PR tetap; revision dan cycle sebelumnya tidak diubah.
+func (s *Service) Revise(ctx context.Context, p auth.Principal, id string) (*Detail, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	l, err := s.lockOwned(ctx, tx, p, id)
+	if err != nil {
+		return nil, err
+	}
+	if l.status != StatusRejected {
+		return nil, ErrInvalidState
+	}
+	next := l.revisionNo + 1
+	var newID string
+	if err := tx.QueryRow(ctx, `INSERT INTO pr_revisions (organization_id, purchase_request_id, revision_no, title, justification, needed_by)
+		SELECT organization_id, purchase_request_id, $1::int, title, justification, needed_by FROM pr_revisions
+		WHERE id=$2 AND organization_id=$3 RETURNING id`, next, l.revisionID, p.OrgID).Scan(&newID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO pr_items (organization_id, revision_id, line_no, description, quantity, unit, unit_price, notes)
+		SELECT organization_id, $1, line_no, description, quantity, unit, unit_price, notes FROM pr_items WHERE revision_id=$2`,
+		newID, l.revisionID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE purchase_requests SET status='draft', current_revision_no=$2, updated_at=now() WHERE id=$1`, id, next); err != nil {
+		return nil, err
+	}
+	if err := s.record(ctx, tx, p, "pr.revise", id, map[string]any{"from_revision_no": l.revisionNo, "revision_no": next}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return s.Get(ctx, p, id)
+}
+
+// Approvals mengembalikan seluruh approval cycle PR (harus bisa dibaca pemanggil).
+func (s *Service) Approvals(ctx context.Context, p auth.Principal, id string) ([]approval.Cycle, error) {
+	if _, err := s.header(ctx, s.db, p, id); err != nil {
+		return nil, err
+	}
+	return s.approvals.History(ctx, p.OrgID, id)
 }
 
 // Cancel boleh dari draft, in_approval, dan rejected. Pembatalan setelah approved belum diputuskan (TBD-04).
@@ -734,6 +803,11 @@ func (s *Service) Cancel(ctx context.Context, p auth.Principal, id, reason strin
 	}
 	if l.status != StatusDraft && l.status != StatusInApproval && l.status != StatusRejected {
 		return nil, ErrInvalidState
+	}
+	if l.status == StatusInApproval {
+		if err := s.approvals.CancelCycle(ctx, tx, p.OrgID, id); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE purchase_requests SET status='cancelled', updated_at=now() WHERE id=$1`, id); err != nil {
 		return nil, err

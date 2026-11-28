@@ -53,8 +53,8 @@ func Record(ctx context.Context, q Execer, e Entry) error {
 		return err
 	}
 	_, err = q.Exec(ctx, `INSERT INTO audit_logs
-		(organization_id, actor_user_id, actor_membership_id, action, entity_type, entity_id, metadata, ip, user_agent, request_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		(organization_id, actor_user_id, actor_membership_id, action, entity_type, entity_id, metadata, ip, user_agent, request_id, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, clock_timestamp())`,
 		nilIfEmpty(e.OrgID), nilIfEmpty(e.ActorUserID), nilIfEmpty(e.ActorMembershipID),
 		e.Action, e.EntityType, nilIfEmpty(e.EntityID), raw,
 		nilIfEmpty(m.IP), nilIfEmpty(m.UserAgent), nilIfEmpty(m.RequestID))

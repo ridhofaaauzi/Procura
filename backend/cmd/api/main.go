@@ -14,6 +14,7 @@ import (
 
 	"github.com/procura/procura/backend/internal/config"
 	"github.com/procura/procura/backend/internal/modules/access"
+	"github.com/procura/procura/backend/internal/modules/approval"
 	"github.com/procura/procura/backend/internal/modules/audit"
 	"github.com/procura/procura/backend/internal/modules/budget"
 	"github.com/procura/procura/backend/internal/modules/department"
@@ -56,8 +57,11 @@ func run() error {
 	identityHandler := identity.NewHandler(identity.NewService(pool, tokens), tokens, log, accessHandler)
 	departmentHandler := department.NewHandler(department.NewService(pool), log)
 	vendorHandler := vendor.NewHandler(vendor.NewService(pool), log)
-	budgetHandler := budget.NewHandler(budget.NewService(pool), log)
-	prHandler := pr.NewHandler(pr.NewService(pool, accessSvc), log)
+	budgetSvc := budget.NewService(pool)
+	budgetHandler := budget.NewHandler(budgetSvc, log)
+	approvalSvc := approval.NewService(pool, accessSvc, budgetSvc)
+	approvalHandler := approval.NewHandler(approvalSvc, log)
+	prHandler := pr.NewHandler(pr.NewService(pool, accessSvc, approvalSvc), log)
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
@@ -69,6 +73,7 @@ func run() error {
 			func(r chi.Router) { budgetHandler.Mount(r, identityHandler.Authn, accessHandler.Require) },
 			func(r chi.Router) {
 				prHandler.Mount(r, identityHandler.Authn, accessHandler.Require, accessHandler.RequireAny)
+				approvalHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
 			}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

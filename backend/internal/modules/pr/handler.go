@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/procura/procura/backend/internal/modules/approval"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/httpx"
 )
@@ -25,17 +26,19 @@ func (h *Handler) Mount(r chi.Router, authn func(http.Handler) http.Handler, req
 	requireAny func(codes ...string) func(http.Handler) http.Handler) {
 	r.Group(func(pr chi.Router) {
 		pr.Use(authn)
-		read := requireAny("pr.read", "pr.read_all")
+		read := requireAny("pr.read", "pr.read_all", "pr.approve")
 		pr.With(read).Get("/purchase-requests", h.list)
 		pr.With(read).Get("/purchase-requests/{id}", h.get)
 		pr.With(read).Get("/purchase-requests/{id}/revisions/{no}", h.revision)
 		pr.With(read).Get("/purchase-requests/{id}/timeline", h.timeline)
+		pr.With(read).Get("/purchase-requests/{id}/approvals", h.approvals)
 		write := require("pr.create")
 		pr.With(write).Post("/purchase-requests", h.create)
 		pr.With(write).Patch("/purchase-requests/{id}", h.update)
 		pr.With(write).Put("/purchase-requests/{id}/items", h.replaceItems)
 		pr.With(write).Post("/purchase-requests/{id}/submit", h.submit)
 		pr.With(write).Post("/purchase-requests/{id}/cancel", h.cancel)
+		pr.With(write).Post("/purchase-requests/{id}/revise", h.revise)
 	})
 }
 
@@ -155,8 +158,21 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, r, http.StatusUnprocessableEntity, "invalid_input", err.Error())
 	case errors.Is(err, ErrInvalidState):
 		httpx.Error(w, r, http.StatusConflict, "invalid_state", err.Error())
+	case approval.MapError(w, r, err): // submit/cancel memanggil mesin approval
 	default:
 		h.log.Error("pr_error", "error", err, "request_id", w.Header().Get("X-Request-ID"))
 		httpx.Error(w, r, http.StatusInternalServerError, "internal_error", "terjadi kesalahan pada server")
 	}
+}
+
+func (h *Handler) approvals(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	v, err := h.svc.Approvals(r.Context(), p, chi.URLParam(r, "id"))
+	h.respond(w, r, http.StatusOK, map[string]any{"cycles": v}, err)
+}
+
+func (h *Handler) revise(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	d, err := h.svc.Revise(r.Context(), p, chi.URLParam(r, "id"))
+	h.respond(w, r, http.StatusOK, d, err)
 }

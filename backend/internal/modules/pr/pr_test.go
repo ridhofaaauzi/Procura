@@ -28,6 +28,13 @@ func newWorld(t *testing.T, org string) *world {
 	w := &world{e: e, owner: e.Register(t, org)}
 	w.req = e.Invite(t, w.owner, "requester")
 	w.dept = w.newDept(t, "OPS", w.req)
+	// Submit membutuhkan workflow: satu stage dengan satu approver khusus (bukan peserta tes lain).
+	approver := e.Invite(t, w.owner, "dept_manager")
+	st, _, raw := e.Call(t, "PUT", "/workflows/default", w.owner.Token, map[string]any{"stages": []map[string]any{
+		{"name": "Manajer", "approvers": []map[string]any{{"type": "membership", "membership_id": approver.Membership}}}}})
+	if st != 200 {
+		t.Fatalf("workflow: %d %s", st, raw)
+	}
 	return w
 }
 
@@ -227,7 +234,7 @@ func TestSubmitFreezesRevision(t *testing.T) {
 		} `json:"events"`
 	}
 	_ = json.Unmarshal(raw, &tl)
-	if len(tl.Events) != 2 || tl.Events[0].Action != "pr.create" || tl.Events[1].Action != "pr.submit" || tl.Events[0].ActorName != "requester" {
+	if len(tl.Events) != 3 || tl.Events[0].Action != "pr.create" || tl.Events[1].Action != "pr.submit" || tl.Events[2].Action != "pr.approval_start" || tl.Events[0].ActorName != "requester" {
 		t.Fatalf("timeline: %s", raw)
 	}
 }
@@ -303,7 +310,7 @@ func TestCancel(t *testing.T) {
 		t.Fatalf("alasan harus tercatat di audit: %s", raw)
 	}
 
-	// status approved belum bisa dibatalkan (TBD-04); simulasikan lewat SQL karena workflow belum ada
+	// status approved belum bisa dibatalkan (TBD-04); disimulasikan lewat SQL (alur approval diuji di paket approval)
 	a := w.draft(t, w.req, true)
 	w.e.Call(t, "POST", "/purchase-requests/"+a+"/submit", w.req.Token, nil)
 	if _, err := w.e.Pool.Exec(context.Background(), `UPDATE purchase_requests SET status='approved' WHERE id=$1`, a); err != nil {
