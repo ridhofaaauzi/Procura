@@ -125,7 +125,7 @@ func (s *Service) Start(ctx context.Context, tx pgx.Tx, p auth.Principal, in Sta
 	if err != nil {
 		return err
 	}
-	firstActive := 0
+	firstActive, activeStageID := 0, ""
 	for _, st := range snaps {
 		status := "pending"
 		switch {
@@ -139,6 +139,9 @@ func (s *Service) Start(ctx context.Context, tx pgx.Tx, p auth.Principal, in Sta
 			VALUES ($1,$2,$3,$4,$5) RETURNING id`, p.OrgID, cycleID, st.no, st.name, status).Scan(&stageID); err != nil {
 			return err
 		}
+		if status == "active" {
+			activeStageID = stageID
+		}
 		for _, a := range st.approvers {
 			if _, err := tx.Exec(ctx, `INSERT INTO approval_tasks (organization_id, cycle_id, stage_id, membership_id, source)
 				VALUES ($1,$2,$3,$4,$5)`, p.OrgID, cycleID, stageID, a.membershipID, a.source); err != nil {
@@ -149,9 +152,12 @@ func (s *Service) Start(ctx context.Context, tx pgx.Tx, p auth.Principal, in Sta
 	if _, err := tx.Exec(ctx, `UPDATE approval_cycles SET current_stage_no=$2 WHERE id=$1`, cycleID, firstActive); err != nil {
 		return err
 	}
-	return audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, ActorUserID: p.UserID, ActorMembershipID: p.MembershipID,
+	if err := audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, ActorUserID: p.UserID, ActorMembershipID: p.MembershipID,
 		Action: "pr.approval_start", EntityType: "purchase_request", EntityID: in.PRID,
-		Metadata: map[string]any{"cycle_id": cycleID, "revision_no": in.RevisionNo, "workflow_id": wfID, "workflow_version": version}})
+		Metadata: map[string]any{"cycle_id": cycleID, "revision_no": in.RevisionNo, "workflow_id": wfID, "workflow_version": version}}); err != nil {
+		return err
+	}
+	return s.notifyStage(ctx, tx, p.OrgID, in.PRID, activeStageID)
 }
 
 // CancelCycle menutup cycle yang sedang berjalan (dipakai saat PR dibatalkan). Tidak ada cycle = tidak berbuat apa-apa.
@@ -165,11 +171,14 @@ func (s *Service) CancelCycle(ctx context.Context, tx pgx.Tx, orgID, prID string
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE approval_tasks SET status='cancelled' WHERE cycle_id=$1 AND status='pending'`, cycleID); err != nil {
+	closed, err := cancelPending(ctx, tx, cycleID)
+	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE approval_cycle_stages SET status='cancelled' WHERE cycle_id=$1 AND status IN ('pending','active')`, cycleID)
-	return err
+	if _, err := tx.Exec(ctx, `UPDATE approval_cycle_stages SET status='cancelled' WHERE cycle_id=$1 AND status IN ('pending','active')`, cycleID); err != nil {
+		return err
+	}
+	return s.notifyTasksClosed(ctx, tx, orgID, prID, closed, "telah dibatalkan oleh pemohon")
 }
 
 // ---------- keputusan ----------
@@ -266,7 +275,8 @@ func (s *Service) decide(ctx context.Context, p auth.Principal, prID string, app
 	}
 
 	if !approve {
-		if _, err := tx.Exec(ctx, `UPDATE approval_tasks SET status='cancelled' WHERE cycle_id=$1 AND status='pending'`, cycleID); err != nil {
+		closed, err := cancelPending(ctx, tx, cycleID)
+		if err != nil {
 			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE approval_cycle_stages SET status=CASE WHEN id=$2 THEN 'rejected' ELSE 'cancelled' END
@@ -277,6 +287,12 @@ func (s *Service) decide(ctx context.Context, p auth.Principal, prID string, app
 			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE purchase_requests SET status='rejected', updated_at=now() WHERE id=$1`, prID); err != nil {
+			return nil, err
+		}
+		if err := s.notifyRejected(ctx, tx, p, prID, comment); err != nil {
+			return nil, err
+		}
+		if err := s.notifyTasksClosed(ctx, tx, p.OrgID, prID, closed, "ditolak oleh approver lain"); err != nil {
 			return nil, err
 		}
 		return s.commitAndLoad(ctx, tx, p.OrgID, cycleID)
@@ -302,6 +318,9 @@ func (s *Service) decide(ctx context.Context, p auth.Principal, prID string, app
 			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE approval_cycles SET current_stage_no=$2 WHERE id=$1`, cycleID, nextNo); err != nil {
+			return nil, err
+		}
+		if err := s.notifyStage(ctx, tx, p.OrgID, prID, nextID); err != nil {
 			return nil, err
 		}
 		return s.commitAndLoad(ctx, tx, p.OrgID, cycleID)
@@ -332,6 +351,9 @@ func (s *Service) decide(ctx context.Context, p auth.Principal, prID string, app
 	if err := audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, ActorUserID: p.UserID, ActorMembershipID: p.MembershipID,
 		Action: "pr.approved", EntityType: "purchase_request", EntityID: prID,
 		Metadata: map[string]any{"cycle_id": cycleID, "total_amount": total, "fiscal_year": fiscalYear}}); err != nil {
+		return nil, err
+	}
+	if err := s.notifyApproved(ctx, tx, p, prID); err != nil {
 		return nil, err
 	}
 	return s.commitAndLoad(ctx, tx, p.OrgID, cycleID)

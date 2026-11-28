@@ -19,6 +19,7 @@ import (
 	"github.com/procura/procura/backend/internal/modules/budget"
 	"github.com/procura/procura/backend/internal/modules/department"
 	"github.com/procura/procura/backend/internal/modules/identity"
+	"github.com/procura/procura/backend/internal/modules/notification"
 	"github.com/procura/procura/backend/internal/modules/po"
 	"github.com/procura/procura/backend/internal/modules/pr"
 	"github.com/procura/procura/backend/internal/modules/quotation"
@@ -61,11 +62,13 @@ func run() error {
 	vendorHandler := vendor.NewHandler(vendor.NewService(pool), log)
 	budgetSvc := budget.NewService(pool)
 	budgetHandler := budget.NewHandler(budgetSvc, log)
-	approvalSvc := approval.NewService(pool, accessSvc, budgetSvc)
+	notificationSvc := notification.NewService(pool, cfg.SMTPEnabled())
+	notificationHandler := notification.NewHandler(notificationSvc, log)
+	approvalSvc := approval.NewService(pool, accessSvc, budgetSvc, notificationSvc)
 	approvalHandler := approval.NewHandler(approvalSvc, log)
 	prHandler := pr.NewHandler(pr.NewService(pool, accessSvc, approvalSvc), log)
 	quotationHandler := quotation.NewHandler(quotation.NewService(pool), log)
-	poHandler := po.NewHandler(po.NewService(pool, budgetSvc), log)
+	poHandler := po.NewHandler(po.NewService(pool, budgetSvc, notificationSvc), log)
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
@@ -80,8 +83,24 @@ func run() error {
 				approvalHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
 				quotationHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
 				poHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
+				notificationHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
 			}),
 		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	// Worker pengiriman email (outbox); hanya jalan bila SMTP dikonfigurasi. Berhenti bersama sinyal shutdown.
+	workerDone := make(chan struct{})
+	if cfg.SMTPEnabled() {
+		worker := notification.NewWorker(pool, &notification.SMTPSender{Host: cfg.SMTPHost, Port: cfg.SMTPPort,
+			User: cfg.SMTPUser, Password: cfg.SMTPPassword, From: cfg.SMTPFrom}, notification.WorkerConfig{}, log)
+		go func() {
+			defer close(workerDone)
+			worker.Run(ctx)
+		}()
+		log.Info("notification_email_enabled", "smtp_host", cfg.SMTPHost)
+	} else {
+		close(workerDone)
+		log.Info("notification_email_disabled", "reason", "SMTP tidak dikonfigurasi; hanya notifikasi in-app")
 	}
 
 	errCh := make(chan error, 1)
@@ -101,5 +120,10 @@ func run() error {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	shutdownErr := srv.Shutdown(shutdownCtx)
+	select {
+	case <-workerDone:
+	case <-shutdownCtx.Done():
+	}
+	return shutdownErr
 }

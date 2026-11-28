@@ -124,8 +124,18 @@ Quotation terikat pada satu revision PR (composite FK menjamin item dan revision
 
 Satu PO = satu vendor dengan item dari satu PR `approved`; satu PR dapat menghasilkan banyak PO. Kuantitas kumulatif PO aktif (draft + issued) per item tidak boleh melebihi kuantitas PR (409 `quantity_exceeded`; dijaga lock baris PR dan trigger database). Status `draft` → `issued` → `cancelled`: issue memberi nomor `PO-<tahun>-<5 digit>`, membekukan PO (trigger), dan memindahkan nilainya dari reservation PR ke `used` budget; total PO aktif tidak boleh melebihi reservation PR (409 `budget_unavailable`, PO tetap draft). Cancel PO yang sudah terbit mengembalikan budget dan kuantitas. Sisa reservation tidak dilepas otomatis (TBD-03). Event audit: `po.create|update|issue|cancel`, `budget.consume|restore`. Rancangan: [docs/schema-po-draft.md](docs/schema-po-draft.md).
 
+## Notifikasi (`/api/v1`, semua butuh Bearer)
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/notifications` (`unread`, `limit`, `cursor`), `/notifications/unread-count` | milik sendiri |
+| POST | `/notifications/{id}/read`, `/notifications/read-all` | milik sendiri |
+| GET | `/notifications/deliveries` (`status`: pending/sending/sent/failed/dead) | `audit.read` |
+| POST | `/notifications/deliveries/{id}/retry` | `org.manage` |
+
+Notifikasi in-app dibuat dalam transaksi event (approver saat tugasnya aktif, pemohon saat PR approved/rejected dan PO terbit/dibatalkan, pemegang `po.manage` saat PR siap dipesan, approver yang tugasnya ditutup). Email dikirim lewat outbox dan worker di proses API dengan retry bertahap (maks 5 percobaan, lalu `dead`; `last_error` tersimpan) dan hanya aktif bila `SMTP_HOST` dan `SMTP_FROM` diisi (lihat `.env.example`). Rancangan dan daftar event: [docs/notification-draft.md](docs/notification-draft.md).
+
 Test integrasi memakai database terpisah (`TEST_DATABASE_URL`, lihat `.env.example`):
 `docker exec procura-db-1 psql -U procura -d procura -c "CREATE DATABASE procura_test"`
 
 ## Status
-Foundation, Identity, Authorization, Audit Trail, Departemen, Vendor, dan Budget (termasuk reservation atomik) selesai. Purchase Request (draft, item, submit, cancel) selesai. Workflow approval (sequential/parallel, reject, pengajuan ulang, reservation budget saat approval akhir) selesai. Quotation (catat, pilih satu per revision, withdraw) selesai. Purchase Order (multi-PO dari satu PR, kuantitas kumulatif, konsumsi budget) selesai; backend untuk alur PR sampai PO lengkap. Berikutnya: notifikasi (FR-NOT), frontend (dashboard, approval inbox), lalu hardening (PRD bagian 11.1) dan penutupan open question TBD-03/04/05/06/07. Skema bisnis menunggu validasi Physical Database Schema; open question di PRD bagian 12.2 (TBD-01, 02, 08 sudah diputuskan, TBD-11 sebagian).
+Foundation, Identity, Authorization, Audit Trail, Departemen, Vendor, dan Budget (termasuk reservation atomik) selesai. Purchase Request (draft, item, submit, cancel) selesai. Workflow approval (sequential/parallel, reject, pengajuan ulang, reservation budget saat approval akhir) selesai. Quotation (catat, pilih satu per revision, withdraw) selesai. Purchase Order (multi-PO dari satu PR, kuantitas kumulatif, konsumsi budget) selesai; backend untuk alur PR sampai PO lengkap. Notifikasi (in-app + email via outbox) selesai; seluruh modul backend MVP sudah ada. Berikutnya: frontend (dashboard, approval inbox, pusat notifikasi), dashboard/reporting dasar (P1), lalu hardening (rate limiting, backup/restore, CI; PRD bagian 11.1) dan penutupan open question TBD-03/04/05/06/07. Skema bisnis menunggu validasi Physical Database Schema; open question di PRD bagian 12.2 (TBD-01, 02, 08 sudah diputuskan, TBD-11 sebagian).

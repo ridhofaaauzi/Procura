@@ -17,6 +17,7 @@ import (
 
 	"github.com/procura/procura/backend/internal/modules/audit"
 	"github.com/procura/procura/backend/internal/modules/budget"
+	"github.com/procura/procura/backend/internal/modules/notification"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/dbx"
 )
@@ -39,7 +40,13 @@ const (
 )
 
 // Permissions dipenuhi oleh *access.Service.
+// Querier dipenuhi pgx.Tx dan *pgxpool.Pool.
+type Querier = interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
 type Permissions interface {
+	MembersWith(ctx context.Context, q Querier, orgID, perm string) ([]string, error)
 	Has(ctx context.Context, p auth.Principal, code string) (bool, error)
 }
 
@@ -47,10 +54,11 @@ type Service struct {
 	db     *pgxpool.Pool
 	perms  Permissions
 	budget *budget.Service
+	notify *notification.Service
 }
 
-func NewService(db *pgxpool.Pool, perms Permissions, b *budget.Service) *Service {
-	return &Service{db: db, perms: perms, budget: b}
+func NewService(db *pgxpool.Pool, perms Permissions, b *budget.Service, n *notification.Service) *Service {
+	return &Service{db: db, perms: perms, budget: b, notify: n}
 }
 
 type ApproverInput struct {

@@ -82,6 +82,37 @@ func (s *Service) Resolve(ctx context.Context, orgID, membershipID string) (map[
 	return Effective(rolePerms, grants, denies), nil
 }
 
+// Querier dipenuhi pgx.Tx dan *pgxpool.Pool.
+type Querier = interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// MembersWith mengembalikan membership aktif yang memiliki permission secara efektif, dengan aturan yang sama
+// seperti Resolve: owner memiliki semuanya; selain itu (role atau grant) dikurangi deny. Memakai q (mis. transaksi
+// pemanggil) agar tidak mengambil koneksi pool kedua di tengah transaksi.
+func (s *Service) MembersWith(ctx context.Context, q Querier, orgID, perm string) ([]string, error) {
+	rows, err := q.Query(ctx, `SELECT m.id FROM memberships m JOIN roles r ON r.organization_id=m.organization_id AND r.id=m.role_id
+		WHERE m.organization_id=$1 AND m.status='active' AND (
+			r.code='owner' OR (
+				(EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.organization_id=m.organization_id AND rp.role_id=m.role_id AND rp.permission_code=$2)
+				 OR EXISTS (SELECT 1 FROM membership_permission_overrides o WHERE o.membership_id=m.id AND o.permission_code=$2 AND o.effect='grant'))
+				AND NOT EXISTS (SELECT 1 FROM membership_permission_overrides o WHERE o.membership_id=m.id AND o.permission_code=$2 AND o.effect='deny')))
+		ORDER BY m.id`, orgID, perm)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 func (s *Service) Has(ctx context.Context, p auth.Principal, code string) (bool, error) {
 	set, err := s.Resolve(ctx, p.OrgID, p.MembershipID)
 	if err != nil {

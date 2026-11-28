@@ -19,6 +19,7 @@ import (
 
 	"github.com/procura/procura/backend/internal/modules/audit"
 	"github.com/procura/procura/backend/internal/modules/budget"
+	"github.com/procura/procura/backend/internal/modules/notification"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/dbx"
 	"github.com/procura/procura/backend/internal/platform/docnum"
@@ -44,11 +45,12 @@ const (
 type Service struct {
 	db     *pgxpool.Pool
 	budget *budget.Service
+	notify *notification.Service
 	now    func() time.Time
 }
 
-func NewService(db *pgxpool.Pool, b *budget.Service) *Service {
-	return &Service{db: db, budget: b, now: time.Now}
+func NewService(db *pgxpool.Pool, b *budget.Service, n *notification.Service) *Service {
+	return &Service{db: db, budget: b, notify: n, now: time.Now}
 }
 
 type PO struct {
@@ -727,6 +729,12 @@ func (s *Service) Issue(ctx context.Context, p auth.Principal, id string) (*Deta
 	if err := record(ctx, tx, p, "po.issue", id, map[string]any{"number": number, "total_amount": total, "purchase_request_id": l.prID}); err != nil {
 		return nil, err
 	}
+	if err := s.notifyRequester(ctx, tx, p, l, id, "po.issued", "PO diterbitkan: "+number,
+		func(pr, vendor string) string {
+			return fmt.Sprintf("PO %s untuk %s telah diterbitkan ke vendor %s senilai %s.", number, pr, vendor, total)
+		}); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
@@ -764,6 +772,14 @@ func (s *Service) Cancel(ctx context.Context, p auth.Principal, id, reason strin
 	if err := record(ctx, tx, p, "po.cancel", id, map[string]any{"from_status": l.status, "reason": reason, "purchase_request_id": l.prID}); err != nil {
 		return nil, err
 	}
+	if l.status == StatusIssued { // PO draft belum diketahui pemohon; tidak perlu diberi tahu
+		if err := s.notifyRequester(ctx, tx, p, l, id, "po.cancelled", "PO dibatalkan: "+deref(l.number),
+			func(pr, vendor string) string {
+				return fmt.Sprintf("PO %s untuk %s ke vendor %s dibatalkan. Alasan: %s.", deref(l.number), pr, vendor, reason)
+			}); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
@@ -773,4 +789,27 @@ func (s *Service) Cancel(ctx context.Context, p auth.Principal, id, reason strin
 func record(ctx context.Context, tx pgx.Tx, p auth.Principal, action, id string, meta map[string]any) error {
 	return audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, ActorUserID: p.UserID, ActorMembershipID: p.MembershipID,
 		Action: action, EntityType: "purchase_order", EntityID: id, Metadata: meta})
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// notifyRequester memberi tahu pemohon PR tentang PO miliknya; body(prLabel, vendor) membentuk isi pesan.
+func (s *Service) notifyRequester(ctx context.Context, tx pgx.Tx, p auth.Principal, l *locked, poID, typ, title string, body func(pr, vendor string) string) error {
+	var requester, prNumber, prTitle, vendor string
+	err := tx.QueryRow(ctx, `SELECT pr.requester_membership_id, COALESCE(pr.number,''), r.title, v.name
+		FROM purchase_requests pr
+		JOIN pr_revisions r ON r.organization_id=pr.organization_id AND r.id=$3
+		JOIN vendors v ON v.organization_id=pr.organization_id AND v.id=$4
+		WHERE pr.id=$1 AND pr.organization_id=$2`, l.prID, p.OrgID, l.revisionID, l.vendorID).Scan(&requester, &prNumber, &prTitle, &vendor)
+	if err != nil {
+		return err
+	}
+	return s.notify.Notify(ctx, tx, p.OrgID, []string{requester}, notification.Message{
+		Type: typ, Title: title, Body: body(fmt.Sprintf("PR %s \"%s\"", prNumber, prTitle), vendor),
+		EntityType: "purchase_order", EntityID: poID})
 }
