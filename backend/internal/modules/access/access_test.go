@@ -325,3 +325,23 @@ func TestRolePermissionEditTakesEffect(t *testing.T) {
 		t.Fatalf("permission tidak dikenal: want 422, got %d", st)
 	}
 }
+
+// ID yang bukan UUID harus menjadi 404, bukan 500 (error database yang bocor sebagai kegagalan server).
+func TestMalformedIDsAreNotFound(t *testing.T) {
+	e := setup(t)
+	owner := e.register(t, "Malformed ID Org")
+	for _, c := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", "/members/x/permissions", nil},
+		{"PUT", "/members/x/role", map[string]string{"role": "admin"}},
+		{"PUT", "/members/x/overrides/org.read", map[string]string{"effect": "deny"}},
+		{"DELETE", "/members/x/overrides/org.read", nil},
+		{"PUT", "/roles/x/permissions", map[string]any{"permissions": []string{}}},
+	} {
+		if st, _, raw := e.call(t, c.method, c.path, owner.token, c.body); st != 404 {
+			t.Fatalf("%s %s want 404, got %d %s", c.method, c.path, st, raw)
+		}
+	}
+}

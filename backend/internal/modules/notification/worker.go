@@ -101,56 +101,84 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 }
 
-type claimed struct {
-	id, notificationID string
-	attempts           int
+// Outbox yang diproses worker. Nama tabel hanya berasal dari konstanta ini (bukan input pengguna).
+type outbox struct {
+	table   string
+	refCol  string // kolom rujukan yang dimuat bersama klaim
+	orgCol  string
+	onSent  string // klausa SET tambahan saat sukses (mis. menghapus isi sensitif)
+	loadSQL string // memuat to, subject, body untuk satu baris (parameter $1 = ref)
 }
 
-// RunOnce mengklaim satu batch pengiriman yang jatuh tempo dan memprosesnya; mengembalikan jumlah yang diklaim.
+var outboxes = []outbox{
+	{table: "notification_deliveries", refCol: "notification_id", orgCol: "organization_id",
+		loadSQL: `SELECT u.email::text, n.title, n.body
+			FROM notifications n JOIN memberships m ON m.organization_id=n.organization_id AND m.id=n.recipient_membership_id
+			JOIN users u ON u.id=m.user_id WHERE n.id=$1`},
+	// Email umum (mis. undangan): isi memuat rahasia, jadi dihapus begitu terkirim.
+	{table: "outbound_emails", refCol: "id", orgCol: "organization_id",
+		onSent:  ", body='[isi dihapus setelah terkirim]'",
+		loadSQL: `SELECT to_email::text, subject, body FROM outbound_emails WHERE id=$1`},
+}
+
+type claimed struct {
+	box      outbox
+	id, ref  string
+	attempts int
+}
+
+// RunOnce mengklaim satu batch pengiriman yang jatuh tempo dari setiap outbox dan memprosesnya; mengembalikan
+// jumlah yang diklaim.
 func (w *Worker) RunOnce(ctx context.Context) (int, error) {
-	rows, err := w.db.Query(ctx, `UPDATE notification_deliveries SET status='sending', attempts=attempts+1,
+	total := 0
+	for _, box := range outboxes {
+		batch, err := w.claim(ctx, box)
+		if err != nil {
+			return total, err
+		}
+		for _, c := range batch {
+			if err := w.process(ctx, c); err != nil {
+				w.log.Error("notification_delivery_update_error", "table", box.table, "delivery_id", c.id, "error", err)
+			}
+		}
+		total += len(batch)
+	}
+	return total, nil
+}
+
+func (w *Worker) claim(ctx context.Context, box outbox) ([]claimed, error) {
+	rows, err := w.db.Query(ctx, `UPDATE `+box.table+` SET status='sending', attempts=attempts+1,
 			locked_until=now()+($1 * interval '1 second'), updated_at=now()
 		WHERE id IN (
-			SELECT id FROM notification_deliveries
-			WHERE ($3='' OR organization_id::text=$3) AND ((status IN ('pending','failed') AND next_attempt_at <= now()) OR (status='sending' AND locked_until < now()))
+			SELECT id FROM `+box.table+`
+			WHERE ($3='' OR `+box.orgCol+`::text=$3) AND ((status IN ('pending','failed') AND next_attempt_at <= now()) OR (status='sending' AND locked_until < now()))
 			ORDER BY next_attempt_at LIMIT $2 FOR UPDATE SKIP LOCKED)
-		RETURNING id, notification_id, attempts`, w.cfg.LockFor.Seconds(), w.cfg.Batch, w.cfg.OnlyOrg)
+		RETURNING id, `+box.refCol+`, attempts`, w.cfg.LockFor.Seconds(), w.cfg.Batch, w.cfg.OnlyOrg)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
+	defer rows.Close()
 	var batch []claimed
 	for rows.Next() {
-		var c claimed
-		if err := rows.Scan(&c.id, &c.notificationID, &c.attempts); err != nil {
-			rows.Close()
-			return 0, err
+		c := claimed{box: box}
+		if err := rows.Scan(&c.id, &c.ref, &c.attempts); err != nil {
+			return nil, err
 		}
 		batch = append(batch, c)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	for _, c := range batch {
-		if err := w.process(ctx, c); err != nil {
-			w.log.Error("notification_delivery_update_error", "delivery_id", c.id, "error", err)
-		}
-	}
-	return len(batch), nil
+	return batch, rows.Err()
 }
 
 func (w *Worker) process(ctx context.Context, c claimed) error {
-	var to, title, body string
-	err := w.db.QueryRow(ctx, `SELECT u.email::text, n.title, n.body
-		FROM notifications n JOIN memberships m ON m.organization_id=n.organization_id AND m.id=n.recipient_membership_id
-		JOIN users u ON u.id=m.user_id WHERE n.id=$1`, c.notificationID).Scan(&to, &title, &body)
+	var to, subject, body string
+	err := w.db.QueryRow(ctx, c.box.loadSQL, c.ref).Scan(&to, &subject, &body)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return w.finish(ctx, c, true, errors.New("penerima tidak ditemukan"))
 	}
 	if err != nil {
-		return w.finish(ctx, c, false, fmt.Errorf("memuat notifikasi: %w", err))
+		return w.finish(ctx, c, false, fmt.Errorf("memuat pesan: %w", err))
 	}
-	return w.finish(ctx, c, false, w.send(ctx, to, title, body))
+	return w.finish(ctx, c, false, w.send(ctx, to, subject, body))
 }
 
 // send menjalankan pengiriman dengan batas waktu dan mengubah panic menjadi error.
@@ -169,23 +197,24 @@ func (w *Worker) send(ctx context.Context, to, subject, body string) (err error)
 func (w *Worker) finish(ctx context.Context, c claimed, fatal bool, sendErr error) error {
 	// Penyimpanan hasil tidak boleh ikut batal saat proses dimatikan, agar status tidak menggantung di 'sending'.
 	ctx = context.WithoutCancel(ctx)
+	t := c.box.table
 	if sendErr == nil {
-		_, err := w.db.Exec(ctx, `UPDATE notification_deliveries SET status='sent', sent_at=now(), last_error=NULL, locked_until=NULL, updated_at=now()
+		_, err := w.db.Exec(ctx, `UPDATE `+t+` SET status='sent', sent_at=now(), last_error=NULL, locked_until=NULL, updated_at=now()`+c.box.onSent+`
 			WHERE id=$1 AND status='sending'`, c.id)
 		return err
 	}
 	msg := truncate(sendErr.Error(), 500)
 	if fatal || c.attempts >= w.cfg.MaxAttempts {
-		_, err := w.db.Exec(ctx, `UPDATE notification_deliveries SET status='dead', last_error=$2, locked_until=NULL, updated_at=now()
+		_, err := w.db.Exec(ctx, `UPDATE `+t+` SET status='dead', last_error=$2, locked_until=NULL, updated_at=now()
 			WHERE id=$1 AND status='sending'`, c.id, msg)
-		w.log.Warn("notification_delivery_dead", "delivery_id", c.id, "attempts", c.attempts, "error", msg)
+		w.log.Warn("notification_delivery_dead", "table", t, "delivery_id", c.id, "attempts", c.attempts, "error", msg)
 		return err
 	}
 	delay := w.cfg.Backoff(c.attempts)
-	_, err := w.db.Exec(ctx, `UPDATE notification_deliveries SET status='failed', last_error=$2,
+	_, err := w.db.Exec(ctx, `UPDATE `+t+` SET status='failed', last_error=$2,
 			next_attempt_at=now()+($3 * interval '1 second'), locked_until=NULL, updated_at=now()
 		WHERE id=$1 AND status='sending'`, c.id, msg, delay.Seconds())
-	w.log.Warn("notification_delivery_failed", "delivery_id", c.id, "attempts", c.attempts, "retry_in", delay.String(), "error", msg)
+	w.log.Warn("notification_delivery_failed", "table", t, "delivery_id", c.id, "attempts", c.attempts, "retry_in", delay.String(), "error", msg)
 	return err
 }
 

@@ -29,6 +29,8 @@ func (h *Handler) Mount(r chi.Router, authn func(http.Handler) http.Handler, req
 		g.Post("/notifications/read-all", h.readAll)
 		g.With(require("audit.read")).Get("/notifications/deliveries", h.deliveries)
 		g.With(require("org.manage")).Post("/notifications/deliveries/{id}/retry", h.retry)
+		g.With(require("audit.read")).Get("/notifications/outbound-emails", h.outbound)
+		g.With(require("org.manage")).Post("/notifications/outbound-emails/{id}/retry", h.retryOutbound)
 		g.Post("/notifications/{id}/read", h.read)
 	})
 }
@@ -123,4 +125,24 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		h.log.Error("notification_error", "error", err, "request_id", w.Header().Get("X-Request-ID"))
 		httpx.Error(w, r, http.StatusInternalServerError, "internal_error", "terjadi kesalahan pada server")
 	}
+}
+
+func (h *Handler) outbound(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	limit, err := limitParam(r)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	page, err := h.svc.OutboundEmails(r.Context(), p.OrgID, r.URL.Query().Get("status"), limit, r.URL.Query().Get("cursor"))
+	h.respond(w, r, page, err)
+}
+
+func (h *Handler) retryOutbound(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	if err := h.svc.RetryOutbound(r.Context(), p, chi.URLParam(r, "id")); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

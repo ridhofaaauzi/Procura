@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,7 +65,9 @@ func New(t *testing.T, migrationsDir string) *Env {
 	tokens := auth.NewTokenIssuer("test-secret-test-secret-test-secret-1", 5*time.Minute)
 	accessSvc := access.NewService(pool)
 	ah := access.NewHandler(accessSvc, log)
-	ih := identity.NewHandler(identity.NewService(pool, tokens), tokens, log, ah)
+	// Mode produksi: token undangan dikirim lewat outbox email dan tidak pernah ada di respons API.
+	idSvc := identity.NewService(pool, tokens).WithInvitationDelivery(identity.InviteDelivery{Email: true})
+	ih := identity.NewHandler(idSvc, tokens, log, ah)
 	dh := department.NewHandler(department.NewService(pool), log)
 	vh := vendor.NewHandler(vendor.NewService(pool), log)
 	budgetSvc := budget.NewService(pool)
@@ -139,17 +142,39 @@ func (e *Env) Register(t *testing.T, org string) Actor {
 	return e.member(t, m["access_token"].(string), m["organization_id"].(string))
 }
 
-// Invite menambahkan anggota baru ke organisasi owner dengan role tertentu.
+// Invite menambahkan anggota baru ke organisasi owner dengan role tertentu. Alur memakai jalur produksi:
+// respons undangan tidak boleh memuat token; token dibaca dari email di outbox.
 func (e *Env) Invite(t *testing.T, owner Actor, role string) Actor {
 	t.Helper()
-	st, inv, raw := e.Call(t, "POST", "/invitations", owner.Token, map[string]string{"email": Uniq(role), "role": role})
+	email := Uniq(role)
+	st, inv, raw := e.Call(t, "POST", "/invitations", owner.Token, map[string]string{"email": email, "role": role})
 	if st != 201 {
 		t.Fatalf("invite %s: %d %s", role, st, raw)
 	}
+	if _, leaked := inv["token"]; leaked {
+		t.Fatalf("token undangan bocor di respons API: %s", raw)
+	}
 	st, m, raw := e.Call(t, "POST", "/invitations/accept", "", map[string]string{
-		"token": inv["token"].(string), "password": "password-panjang-1", "full_name": role})
+		"token": e.InvitationToken(t, email), "password": "password-panjang-1", "full_name": role})
 	if st != 200 {
 		t.Fatalf("accept: %d %s", st, raw)
 	}
 	return e.member(t, m["access_token"].(string), owner.Org)
+}
+
+// InvitationToken membaca token dari email undangan terakhir untuk alamat tersebut (sebelum worker menghapus isinya).
+func (e *Env) InvitationToken(t *testing.T, email string) string {
+	t.Helper()
+	var body string
+	if err := e.Pool.QueryRow(context.Background(), `SELECT body FROM outbound_emails WHERE to_email=$1 AND purpose='invitation'
+		ORDER BY created_at DESC LIMIT 1`, email).Scan(&body); err != nil {
+		t.Fatalf("email undangan untuk %s tidak ada di outbox: %v", email, err)
+	}
+	for _, line := range strings.Split(body, "\n") {
+		if tok, ok := strings.CutPrefix(line, "Token undangan: "); ok {
+			return strings.TrimSpace(tok)
+		}
+	}
+	t.Fatalf("token tidak ditemukan di isi email: %q", body)
+	return ""
 }

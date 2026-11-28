@@ -39,6 +39,10 @@ func newWorld(t *testing.T, org string) *world {
 	_, m, _ := e.Call(t, "POST", "/departments", w.owner.Token, map[string]string{"code": "OPS", "name": "Ops"})
 	w.dept = m["id"].(string)
 	e.Call(t, "PUT", "/departments/"+w.dept+"/members/"+w.req.Membership, w.owner.Token, nil)
+	// Email undangan peserta tes dianggap sudah terkirim agar hitungan outbox tes ini hanya memuat notifikasi.
+	if _, err := e.Pool.Exec(context.Background(), `UPDATE outbound_emails SET status='sent', sent_at=now() WHERE organization_id=$1`, w.owner.Org); err != nil {
+		t.Fatal(err)
+	}
 	w.workflow(t, [][]testutil.Actor{{w.m1}, {w.m2}})
 	if st, _, raw := e.Call(t, "POST", "/budgets", w.owner.Token, map[string]any{"fiscal_year": year, "department_id": w.dept, "amount": 100000}); st != 201 {
 		t.Fatalf("budget: %d %s", st, raw)

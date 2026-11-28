@@ -17,6 +17,7 @@ import (
 
 	"github.com/procura/procura/backend/internal/modules/audit"
 	"github.com/procura/procura/backend/internal/platform/auth"
+	"github.com/procura/procura/backend/internal/platform/dbx"
 )
 
 var (
@@ -258,6 +259,9 @@ func (s *Service) ListRoles(ctx context.Context, orgID string) ([]Role, error) {
 // SetRolePermissions mengganti permission sebuah role. Role owner tidak dapat diubah, dan
 // pemanggil hanya boleh menambahkan permission yang ia miliki.
 func (s *Service) SetRolePermissions(ctx context.Context, p auth.Principal, roleID string, perms []string) error {
+	if !dbx.IsUUID(roleID) {
+		return ErrNotFound
+	}
 	perms = dedupe(perms)
 	if err := s.validPermissions(ctx, perms); err != nil {
 		return err
@@ -363,6 +367,9 @@ func (s *Service) ListMembers(ctx context.Context, orgID string) ([]Member, erro
 
 // targetRole mengambil role anggota; ErrNotFound bila membership bukan milik organisasi ini (tenant-safe).
 func (s *Service) targetRole(ctx context.Context, orgID, membershipID string) (string, error) {
+	if !dbx.IsUUID(membershipID) { // ID malformed = tidak ditemukan, bukan error database (500)
+		return "", ErrNotFound
+	}
 	var code string
 	err := s.db.QueryRow(ctx, `SELECT r.code FROM memberships m JOIN roles r
 		ON r.organization_id=m.organization_id AND r.id=m.role_id

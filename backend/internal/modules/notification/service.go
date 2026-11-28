@@ -305,3 +305,99 @@ func (s *Service) Retry(ctx context.Context, p auth.Principal, id string) error 
 	}
 	return tx.Commit(ctx)
 }
+
+// ---------- outbox email umum (mis. undangan) ----------
+
+type OutboundEmail struct {
+	ID            string     `json:"id"`
+	Purpose       string     `json:"purpose"`
+	ToEmail       string     `json:"to_email"`
+	Subject       string     `json:"subject"`
+	Status        string     `json:"status"`
+	Attempts      int        `json:"attempts"`
+	NextAttemptAt time.Time  `json:"next_attempt_at"`
+	LastError     *string    `json:"last_error"`
+	SentAt        *time.Time `json:"sent_at"`
+	CreatedAt     time.Time  `json:"created_at"`
+}
+
+type OutboundPage struct {
+	Items      []OutboundEmail `json:"items"`
+	NextCursor string          `json:"next_cursor,omitempty"`
+}
+
+// OutboundEmails memantau email umum organisasi. Isi pesan (yang dapat memuat token) tidak pernah ditampilkan.
+func (s *Service) OutboundEmails(ctx context.Context, orgID, status string, limit int, cursor string) (*OutboundPage, error) {
+	switch status {
+	case "", "pending", "sending", "sent", "failed", "dead":
+	default:
+		return nil, ErrInvalidInput
+	}
+	limit = dbx.ClampLimit(limit)
+	q := `SELECT id, purpose, to_email::text, subject, status, attempts, next_attempt_at, last_error, sent_at, created_at
+		FROM outbound_emails WHERE organization_id=$1 AND ($2='' OR status=$2)`
+	args := []any{orgID, status}
+	if cursor != "" {
+		parts, ok := dbx.DecodeCursor(cursor, 2)
+		ts, err := time.Parse(time.RFC3339Nano, first(parts))
+		if !ok || err != nil || !dbx.IsUUID(parts[1]) {
+			return nil, ErrInvalidInput
+		}
+		q += ` AND (created_at, id) < ($3, $4::uuid)`
+		args = append(args, ts, parts[1])
+	}
+	q += ` ORDER BY created_at DESC, id DESC LIMIT ` + strconv.Itoa(limit+1)
+	rows, err := s.db.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	page := &OutboundPage{Items: []OutboundEmail{}}
+	for rows.Next() {
+		var e OutboundEmail
+		if err := rows.Scan(&e.ID, &e.Purpose, &e.ToEmail, &e.Subject, &e.Status, &e.Attempts, &e.NextAttemptAt, &e.LastError, &e.SentAt, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		page.Items = append(page.Items, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(page.Items) > limit {
+		page.Items = page.Items[:limit]
+		last := page.Items[limit-1]
+		page.NextCursor = dbx.EncodeCursor(last.CreatedAt.UTC().Format(time.RFC3339Nano), last.ID)
+	}
+	return page, nil
+}
+
+// RetryOutbound mengantrekan ulang email failed/dead dengan jatah percobaan baru.
+func (s *Service) RetryOutbound(ctx context.Context, p auth.Principal, id string) error {
+	if !dbx.IsUUID(id) {
+		return ErrNotFound
+	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var status string
+	err = tx.QueryRow(ctx, `SELECT status FROM outbound_emails WHERE id=$1 AND organization_id=$2 FOR UPDATE`, id, p.OrgID).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if status != "failed" && status != "dead" {
+		return ErrInvalidState
+	}
+	if _, err := tx.Exec(ctx, `UPDATE outbound_emails SET status='pending', attempts=0, next_attempt_at=now(), locked_until=NULL, updated_at=now() WHERE id=$1`, id); err != nil {
+		return err
+	}
+	if err := audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, ActorUserID: p.UserID, ActorMembershipID: p.MembershipID,
+		Action: "notification.outbound_retry", EntityType: "outbound_email", EntityID: id, Metadata: map[string]any{"from_status": status}}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}

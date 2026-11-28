@@ -134,6 +134,15 @@ Satu PO = satu vendor dengan item dari satu PR `approved`; satu PR dapat menghas
 
 Notifikasi in-app dibuat dalam transaksi event (approver saat tugasnya aktif, pemohon saat PR approved/rejected dan PO terbit/dibatalkan, pemegang `po.manage` saat PR siap dipesan, approver yang tugasnya ditutup). Email dikirim lewat outbox dan worker di proses API dengan retry bertahap (maks 5 percobaan, lalu `dead`; `last_error` tersimpan) dan hanya aktif bila `SMTP_HOST` dan `SMTP_FROM` diisi (lihat `.env.example`). Rancangan dan daftar event: [docs/notification-draft.md](docs/notification-draft.md).
 
+## Hardening keamanan (audit Tahap 2)
+Konfigurasi lewat environment (default dan daftar lengkap di `.env.example`):
+- **Rate limiting** per IP: `RATE_LIMIT_AUTH_PER_MINUTE/BURST` untuk `/auth/*` dan `/invitations/accept` (429 + `Retry-After`), `RATE_LIMIT_API_PER_MINUTE/BURST` untuk seluruh API. Pembatas ini di memori per instance. **Di belakang reverse proxy wajib mengisi `TRUSTED_PROXY_COUNT`** (jumlah proxy; IP dibaca dari kanan `X-Forwarded-For`), jika tidak semua klien dianggap satu IP.
+- **Penguncian akun** (database, berlaku lintas instance): `LOGIN_MAX_FAILURES` kegagalan berturut-turut mengunci akun `LOGIN_LOCKOUT_SECONDS`; respons tetap sama dengan kredensial salah. Password dibatasi 10–128 byte.
+- **Timeout**: `REQUEST_TIMEOUT_SECONDS` (context per request), `ReadHeader/Read/Write/Idle` pada server, `statement_timeout`/`lock_timeout`/`idle_in_transaction_session_timeout` pada pool database.
+- **Header keamanan** pada semua respons (`nosniff`, `X-Frame-Options`, CSP, `no-store`; HSTS di staging/production) dan **CORS** hanya untuk origin di `CORS_ALLOWED_ORIGINS` (tanpa wildcard; kosong = mati).
+- **Undangan**: token tidak pernah dikembalikan ke pembuat undangan. Token dikirim ke email penerima lewat outbox (`outbound_emails`, worker dan retry yang sama dengan notifikasi) dan isinya dihapus setelah terkirim atau diterima. Tanpa SMTP, pembuatan undangan ditolak (503 `email_not_configured`), kecuali `APP_ENV=development` yang mengembalikan token agar alur lokal tetap dapat dicoba. Pemantauan: `GET /notifications/outbound-emails` (`audit.read`), antre ulang `POST /notifications/outbound-emails/{id}/retry` (`org.manage`). `APP_PUBLIC_URL` (opsional) membentuk tautan penerimaan dengan token di fragmen URL.
+- ID path/body yang bukan UUID pada modul `access` kini 404 (sebelumnya 500).
+
 Test integrasi memakai database terpisah (`TEST_DATABASE_URL`, lihat `.env.example`):
 `docker exec procura-db-1 psql -U procura -d procura -c "CREATE DATABASE procura_test"`
 

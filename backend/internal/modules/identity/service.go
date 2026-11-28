@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -29,12 +30,14 @@ var (
 	ErrForbidden          = errors.New("tidak memiliki akses")
 	ErrNotFound           = errors.New("data tidak ditemukan")
 	ErrConflict           = errors.New("data sudah ada")
+	ErrEmailNotConfigured = errors.New("pengiriman email belum dikonfigurasi, undangan tidak dapat dikirim")
 )
 
 const (
 	RefreshTTL     = 30 * 24 * time.Hour
 	InvitationTTL  = 7 * 24 * time.Hour
 	MinPasswordLen = 10
+	MaxPasswordLen = 128 // byte; membatasi biaya hashing argon2id untuk input yang tidak wajar
 )
 
 // Role sistem yang di-seed pada setiap organisasi baru (PRD 3.1).
@@ -51,10 +54,35 @@ type Service struct {
 	db     *pgxpool.Pool
 	tokens *auth.TokenIssuer
 	now    func() time.Time
+
+	maxFailures int           // login gagal berturut-turut sebelum akun dikunci; 0 = nonaktif
+	lockout     time.Duration // lama penguncian
+	invite      InviteDelivery
 }
 
+// InviteDelivery menentukan cara token undangan sampai ke penerima. Token adalah rahasia yang memungkinkan
+// pembuatan akun untuk email undangan, sehingga tidak boleh dikembalikan ke pembuat undangan pada produksi.
+type InviteDelivery struct {
+	Email       bool   // kirim lewat outbox email (butuh SMTP + worker)
+	ExposeToken bool   // kembalikan token di respons: hanya untuk pengembangan lokal tanpa SMTP
+	PublicURL   string // opsional; basis tautan penerimaan di email (token di fragmen, tidak dikirim ke server)
+}
+
+// NewService: default mengembalikan token di respons (mode pengembangan) agar tes dan alur lokal tetap sederhana.
+// Produksi harus memanggil WithInvitationDelivery.
 func NewService(db *pgxpool.Pool, tokens *auth.TokenIssuer) *Service {
-	return &Service{db: db, tokens: tokens, now: time.Now}
+	return &Service{db: db, tokens: tokens, now: time.Now, invite: InviteDelivery{ExposeToken: true}}
+}
+
+func (s *Service) WithInvitationDelivery(d InviteDelivery) *Service {
+	s.invite = d
+	return s
+}
+
+// WithLockout mengaktifkan penguncian akun sementara setelah max login gagal berturut-turut.
+func (s *Service) WithLockout(max int, d time.Duration) *Service {
+	s.maxFailures, s.lockout = max, d
+	return s
 }
 
 type dbtx interface {
@@ -82,7 +110,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, meta Meta) (*S
 	in.Email = normalizeEmail(in.Email)
 	in.FullName = strings.TrimSpace(in.FullName)
 	in.OrganizationName = strings.TrimSpace(in.OrganizationName)
-	if !validEmail(in.Email) || len(in.Password) < MinPasswordLen || in.FullName == "" || in.OrganizationName == "" {
+	if !validEmail(in.Email) || len(in.Password) < MinPasswordLen || len(in.Password) > MaxPasswordLen || in.FullName == "" || in.OrganizationName == "" {
 		return nil, ErrInvalidInput
 	}
 	hash, err := auth.HashPassword(in.Password)
@@ -158,8 +186,13 @@ var dummyHash, _ = auth.HashPassword("dummy-password-for-timing")
 
 func (s *Service) Login(ctx context.Context, email, password, orgID string, meta Meta) (*Session, error) {
 	email = normalizeEmail(email)
+	if len(password) > MaxPasswordLen { // tidak mungkin benar; jangan habiskan CPU/memori untuk hashing input raksasa
+		return nil, ErrInvalidCredentials
+	}
 	var userID, hash, status string
-	err := s.db.QueryRow(ctx, `SELECT id, password_hash, status FROM users WHERE email=$1`, email).Scan(&userID, &hash, &status)
+	var locked bool
+	err := s.db.QueryRow(ctx, `SELECT id, password_hash, status, (locked_until IS NOT NULL AND locked_until > now())
+		FROM users WHERE email=$1`, email).Scan(&userID, &hash, &status, &locked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_, _ = auth.VerifyPassword(password, dummyHash)
 		return nil, ErrInvalidCredentials
@@ -167,10 +200,20 @@ func (s *Service) Login(ctx context.Context, email, password, orgID string, meta
 	if err != nil {
 		return nil, err
 	}
+	if locked {
+		// Akun terkunci: jangan memverifikasi password sungguhan (agar penguncian tidak menjadi oracle tebakan)
+		// dan tetap pakai respons serta waktu yang sama dengan kegagalan biasa.
+		_, _ = auth.VerifyPassword(password, dummyHash)
+		return nil, ErrInvalidCredentials
+	}
 	ok, _ := auth.VerifyPassword(password, hash)
 	if !ok || status != "active" {
-		_ = audit.Record(ctx, s.db, audit.Entry{ActorUserID: userID, Action: "auth.login_failed", EntityType: "user", EntityID: userID})
+		s.recordLoginFailure(ctx, userID)
 		return nil, ErrInvalidCredentials
+	}
+	if _, err := s.db.Exec(ctx, `UPDATE users SET failed_login_count=0, locked_until=NULL
+		WHERE id=$1 AND (failed_login_count<>0 OR locked_until IS NOT NULL)`, userID); err != nil {
+		return nil, err
 	}
 	var sess *Session
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
@@ -186,6 +229,29 @@ func (s *Service) Login(ctx context.Context, email, password, orgID string, meta
 			Action: "auth.login", EntityType: "user", EntityID: userID})
 	})
 	return sess, err
+}
+
+// recordLoginFailure mencatat kegagalan dan, bila ambang tercapai, mengunci akun sementara. Penghitungan dilakukan
+// dalam satu statement atomik dengan row lock sehingga percobaan paralel tidak melewati ambang.
+func (s *Service) recordLoginFailure(ctx context.Context, userID string) {
+	_ = audit.Record(ctx, s.db, audit.Entry{ActorUserID: userID, Action: "auth.login_failed", EntityType: "user", EntityID: userID})
+	if s.maxFailures <= 0 {
+		return
+	}
+	var count int
+	var lockedNow bool
+	err := s.db.QueryRow(ctx, `WITH cur AS (
+			SELECT id, CASE WHEN locked_until IS NOT NULL AND locked_until <= now() THEN 0 ELSE failed_login_count END AS c
+			FROM users WHERE id=$1 FOR UPDATE)
+		UPDATE users u SET failed_login_count = cur.c + 1,
+			locked_until = CASE WHEN cur.c + 1 >= $2 THEN now() + ($3 * interval '1 second') ELSE NULL END
+		FROM cur WHERE u.id = cur.id
+		RETURNING u.failed_login_count, (cur.c + 1 >= $2)`, userID, s.maxFailures, s.lockout.Seconds()).Scan(&count, &lockedNow)
+	if err != nil || !lockedNow {
+		return
+	}
+	_ = audit.Record(ctx, s.db, audit.Entry{ActorUserID: userID, Action: "auth.account_locked", EntityType: "user", EntityID: userID,
+		Metadata: map[string]any{"failed_attempts": count, "lock_seconds": int(s.lockout.Seconds())}})
 }
 
 // pickMembership memilih membership aktif: organisasi yang diminta, atau yang terbaru.
@@ -401,7 +467,7 @@ type Invitation struct {
 	ID        string    `json:"id"`
 	Email     string    `json:"email"`
 	Role      string    `json:"role"`
-	Token     string    `json:"token"` // hanya dikembalikan saat dibuat; pengiriman email menyusul
+	Token     string    `json:"token,omitempty"` // hanya diisi pada mode dev tanpa SMTP; selain itu dikirim lewat email
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
@@ -410,6 +476,9 @@ func (s *Service) CreateInvitation(ctx context.Context, p auth.Principal, email,
 	email = normalizeEmail(email)
 	if !validEmail(email) || roleCode == "" || roleCode == "owner" {
 		return nil, ErrInvalidInput
+	}
+	if !s.invite.Email && !s.invite.ExposeToken {
+		return nil, ErrEmailNotConfigured // tanpa jalur pengiriman, undangan tidak akan pernah bisa diterima
 	}
 	var roleID string
 	if err := s.db.QueryRow(ctx, `SELECT id FROM roles WHERE organization_id=$1 AND code=$2`, p.OrgID, roleCode).Scan(&roleID); err != nil {
@@ -438,14 +507,57 @@ func (s *Service) CreateInvitation(ctx context.Context, p auth.Principal, email,
 			}
 			return err
 		}
+		if s.invite.Email {
+			if err := s.queueInvitationEmail(ctx, tx, p, inv, roleCode, token); err != nil {
+				return err
+			}
+		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, ActorUserID: p.UserID, ActorMembershipID: p.MembershipID,
 			Action: "invitation.create", EntityType: "invitation", EntityID: inv.ID,
-			Metadata: map[string]any{"email": email, "role": roleCode}})
+			Metadata: map[string]any{"email": email, "role": roleCode, "delivery": s.deliveryMode()}})
 	})
 	if err != nil {
 		return nil, err
 	}
+	if !s.invite.ExposeToken {
+		inv.Token = "" // jangan pernah membocorkan token ke pembuat undangan
+	}
 	return inv, nil
+}
+
+func (s *Service) deliveryMode() string {
+	if s.invite.Email {
+		return "email"
+	}
+	return "response_dev"
+}
+
+// queueInvitationEmail menulis email undangan ke outbox dalam transaksi yang sama dengan undangannya,
+// sehingga keduanya ada atau tidak sama sekali; pengiriman dilakukan worker dengan retry.
+func (s *Service) queueInvitationEmail(ctx context.Context, tx pgx.Tx, p auth.Principal, inv *Invitation, roleCode, token string) error {
+	var org, inviter string
+	if err := tx.QueryRow(ctx, `SELECT o.name, u.full_name FROM organizations o, users u WHERE o.id=$1 AND u.id=$2`, p.OrgID, p.UserID).Scan(&org, &inviter); err != nil {
+		return err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Halo,\n\n%s mengundang Anda bergabung ke organisasi \"%s\" di Procura dengan peran %s.\n\n", inviter, org, roleCode)
+	fmt.Fprintf(&b, "Token undangan: %s\n", token)
+	if u := strings.TrimRight(s.invite.PublicURL, "/"); u != "" {
+		fmt.Fprintf(&b, "Atau buka tautan berikut untuk menerima undangan: %s/accept-invitation#token=%s\n", u, token)
+	}
+	fmt.Fprintf(&b, "\nUndangan berlaku sampai %s UTC. Jika Anda tidak merasa diundang, abaikan email ini.\n", inv.ExpiresAt.UTC().Format("2006-01-02 15:04"))
+	subject := "Undangan bergabung ke " + truncateRunes(org, 150) + " di Procura"
+	_, err := tx.Exec(ctx, `INSERT INTO outbound_emails (organization_id, purpose, entity_type, entity_id, to_email, subject, body)
+		VALUES ($1,'invitation','invitation',$2,$3,$4,$5)`, p.OrgID, inv.ID, inv.Email, subject, b.String())
+	return err
+}
+
+func truncateRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
 }
 
 type AcceptInput struct {
@@ -480,7 +592,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, in AcceptInput, meta Met
 				return ErrUnauthenticated
 			}
 		case errors.Is(err, pgx.ErrNoRows):
-			if len(in.Password) < MinPasswordLen || strings.TrimSpace(in.FullName) == "" {
+			if len(in.Password) < MinPasswordLen || len(in.Password) > MaxPasswordLen || strings.TrimSpace(in.FullName) == "" {
 				return ErrInvalidInput
 			}
 			hash, herr := auth.HashPassword(in.Password)
@@ -506,6 +618,11 @@ func (s *Service) AcceptInvitation(ctx context.Context, in AcceptInput, meta Met
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE invitations SET status='accepted', accepted_at=now() WHERE id=$1`, invID); err != nil {
+			return err
+		}
+		// Token sudah terpakai: hapus salinannya dari outbox (jika belum terkirim/masih tersimpan).
+		if _, err := tx.Exec(ctx, `UPDATE outbound_emails SET body='[isi dihapus: undangan sudah diterima]', updated_at=now()
+			WHERE purpose='invitation' AND entity_id=$1`, invID); err != nil {
 			return err
 		}
 		for _, e := range []audit.Entry{

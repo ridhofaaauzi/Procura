@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/procura/procura/backend/internal/platform/httpx"
 )
 
 type Config struct {
@@ -22,6 +24,19 @@ type Config struct {
 	JWTSecret string
 	// Email notifikasi; aktif hanya bila SMTP_HOST dan SMTP_FROM terisi (tanpa itu hanya notifikasi in-app).
 	SMTPHost, SMTPPort, SMTPUser, SMTPPassword, SMTPFrom string
+	AppPublicURL                                         string // basis tautan di email (mis. https://app.procura.id); opsional
+
+	// Hardening HTTP dan database.
+	RequestTimeout       time.Duration // batas waktu per request (context)
+	DBStatementTimeout   time.Duration // statement_timeout PostgreSQL
+	CORSAllowedOrigins   []string      // kosong = CORS nonaktif
+	TrustedProxies       int           // jumlah reverse proxy tepercaya (membaca X-Forwarded-For dari kanan)
+	RateLimitAPIPerMin   int           // per IP untuk seluruh API; 0 = nonaktif
+	RateLimitAPIBurst    int
+	RateLimitAuthPerMin  int // per IP untuk endpoint publik autentikasi; 0 = nonaktif
+	RateLimitAuthBurst   int
+	LoginMaxFailures     int           // gagal berturut-turut sebelum akun dikunci sementara; 0 = nonaktif
+	LoginLockoutDuration time.Duration // lama penguncian akun
 }
 
 // LoadDotEnv membaca file .env pertama yang ditemukan saat naik dari working
@@ -72,6 +87,7 @@ func Load() (Config, error) {
 		SMTPUser:     os.Getenv("SMTP_USER"),
 		SMTPPassword: os.Getenv("SMTP_PASSWORD"),
 		SMTPFrom:     os.Getenv("SMTP_FROM"),
+		AppPublicURL: strings.TrimRight(os.Getenv("APP_PUBLIC_URL"), "/"),
 	}
 
 	secs, err := strconv.Atoi(getenv("SHUTDOWN_TIMEOUT_SECONDS", "15"))
@@ -79,6 +95,42 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("SHUTDOWN_TIMEOUT_SECONDS tidak valid")
 	}
 	cfg.ShutdownTimeout = time.Duration(secs) * time.Second
+
+	if cfg.RequestTimeout, err = envSeconds("REQUEST_TIMEOUT_SECONDS", 30); err != nil {
+		return Config{}, err
+	}
+	if cfg.DBStatementTimeout, err = envSeconds("DB_STATEMENT_TIMEOUT_SECONDS", 30); err != nil {
+		return Config{}, err
+	}
+	if cfg.LoginLockoutDuration, err = envSeconds("LOGIN_LOCKOUT_SECONDS", 900); err != nil {
+		return Config{}, err
+	}
+	for _, p := range []struct {
+		dst      *int
+		key      string
+		fallback int
+	}{
+		{&cfg.TrustedProxies, "TRUSTED_PROXY_COUNT", 0},
+		{&cfg.RateLimitAPIPerMin, "RATE_LIMIT_API_PER_MINUTE", 600},
+		{&cfg.RateLimitAPIBurst, "RATE_LIMIT_API_BURST", 120},
+		{&cfg.RateLimitAuthPerMin, "RATE_LIMIT_AUTH_PER_MINUTE", 20},
+		{&cfg.RateLimitAuthBurst, "RATE_LIMIT_AUTH_BURST", 10},
+		{&cfg.LoginMaxFailures, "LOGIN_MAX_FAILURES", 5},
+	} {
+		v, err := strconv.Atoi(getenv(p.key, strconv.Itoa(p.fallback)))
+		if err != nil || v < 0 {
+			return Config{}, fmt.Errorf("%s tidak valid", p.key)
+		}
+		*p.dst = v
+	}
+	if cfg.AppPublicURL != "" {
+		if _, err := httpx.ParseOrigins(cfg.AppPublicURL); err != nil {
+			return Config{}, errors.New("APP_PUBLIC_URL harus berbentuk scheme://host[:port]")
+		}
+	}
+	if cfg.CORSAllowedOrigins, err = httpx.ParseOrigins(os.Getenv("CORS_ALLOWED_ORIGINS")); err != nil {
+		return Config{}, err
+	}
 
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL wajib diisi")
@@ -98,3 +150,14 @@ func getenv(key, fallback string) string {
 
 // SMTPEnabled: pengiriman email notifikasi aktif bila host dan alamat pengirim dikonfigurasi.
 func (c Config) SMTPEnabled() bool { return c.SMTPHost != "" && c.SMTPFrom != "" }
+
+// IsProduction: staging dan production diperlakukan sebagai lingkungan yang wajib aman (HSTS, tanpa fallback dev).
+func (c Config) IsProduction() bool { return c.Env == "production" || c.Env == "staging" }
+
+func envSeconds(key string, fallback int) (time.Duration, error) {
+	n, err := strconv.Atoi(getenv(key, strconv.Itoa(fallback)))
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%s tidak valid", key)
+	}
+	return time.Duration(n) * time.Second, nil
+}

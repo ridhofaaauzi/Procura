@@ -193,6 +193,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		status, code = http.StatusUnauthorized, "unauthenticated"
 	case errors.Is(err, ErrForbidden):
 		status, code = http.StatusForbidden, "forbidden"
+	case errors.Is(err, ErrEmailNotConfigured):
+		status, code = http.StatusServiceUnavailable, "email_not_configured"
 	case errors.Is(err, ErrNotFound):
 		status, code = http.StatusNotFound, "not_found"
 	}

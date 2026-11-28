@@ -6,6 +6,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -19,10 +20,33 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-// mounts mendaftarkan route modul pada /api/v1.
+// Options mengatur lapisan pengaman HTTP. Nilai nol = fitur nonaktif (dipakai tes dan NewRouter).
+type Options struct {
+	HSTS           bool           // kirim Strict-Transport-Security (staging/produksi di belakang HTTPS)
+	RequestTimeout time.Duration  // batas waktu context per request
+	CORSOrigins    []string       // origin tepercaya; kosong = CORS nonaktif
+	TrustedProxies int            // jumlah reverse proxy tepercaya di depan aplikasi (untuk IP klien)
+	APILimiter     *httpx.Limiter // pembatas per IP untuk seluruh /api/v1
+	AuthLimiter    *httpx.Limiter // pembatas per IP, lebih ketat, untuk endpoint publik autentikasi
+}
+
+// NewRouter membuat router tanpa pembatasan tambahan; lihat NewRouterWith untuk konfigurasi produksi.
 func NewRouter(log *slog.Logger, db Pinger, mounts ...func(chi.Router)) http.Handler {
+	return NewRouterWith(Options{}, log, db, mounts...)
+}
+
+// isPublicAuthPath: endpoint tanpa token akses yang rawan brute force dan penyalahgunaan.
+func isPublicAuthPath(r *http.Request) bool {
+	p := r.URL.Path
+	return strings.HasPrefix(p, "/api/v1/auth/") || p == "/api/v1/invitations/accept"
+}
+
+// mounts mendaftarkan route modul pada /api/v1.
+func NewRouterWith(opts Options, log *slog.Logger, db Pinger, mounts ...func(chi.Router)) http.Handler {
 	r := chi.NewRouter()
-	r.Use(httpx.RequestID, audit.Middleware, httpx.Recover(log), httpx.Logging(log))
+	// Urutan: IP klien dulu (dipakai audit dan pembatas), lalu id request, header, CORS, audit, recover, log, timeout.
+	r.Use(httpx.RealIP(opts.TrustedProxies), httpx.RequestID, httpx.SecurityHeaders(opts.HSTS), httpx.CORS(opts.CORSOrigins),
+		audit.Middleware, httpx.Recover(log), httpx.Logging(log), httpx.Timeout(opts.RequestTimeout))
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -38,6 +62,7 @@ func NewRouter(log *slog.Logger, db Pinger, mounts ...func(chi.Router)) http.Han
 	})
 
 	r.Route("/api/v1", func(api chi.Router) {
+		api.Use(httpx.RateLimit(opts.APILimiter, nil), httpx.RateLimit(opts.AuthLimiter, isPublicAuthPath))
 		// Semua route privat wajib melewati middleware authn + tenant context (NFR-01, NFR-02).
 		for _, m := range mounts {
 			m(api)

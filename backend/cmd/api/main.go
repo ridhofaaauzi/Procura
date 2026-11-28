@@ -26,6 +26,7 @@ import (
 	"github.com/procura/procura/backend/internal/modules/vendor"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/database"
+	"github.com/procura/procura/backend/internal/platform/httpx"
 	"github.com/procura/procura/backend/internal/platform/logger"
 	"github.com/procura/procura/backend/internal/server"
 )
@@ -47,7 +48,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := database.NewPool(ctx, cfg.DatabaseURL)
+	pool, err := database.NewPoolWithOptions(ctx, cfg.DatabaseURL, database.PoolOptions{StatementTimeout: cfg.DBStatementTimeout})
 	if err != nil {
 		return err
 	}
@@ -56,8 +57,17 @@ func run() error {
 	tokens := auth.NewTokenIssuer(cfg.JWTSecret, 15*time.Minute)
 	accessSvc := access.NewService(pool)
 	accessHandler := access.NewHandler(accessSvc, log)
+	// Undangan: token dikirim lewat email (outbox + worker) dan tidak pernah dikembalikan di respons, kecuali
+	// pengembangan lokal (APP_ENV=development) tanpa SMTP. Di luar itu tanpa SMTP, undangan ditolak (503).
+	identitySvc := identity.NewService(pool, tokens).
+		WithLockout(cfg.LoginMaxFailures, cfg.LoginLockoutDuration).
+		WithInvitationDelivery(identity.InviteDelivery{Email: cfg.SMTPEnabled(),
+			ExposeToken: !cfg.SMTPEnabled() && cfg.Env == "development", PublicURL: cfg.AppPublicURL})
+	if !cfg.SMTPEnabled() && cfg.Env != "development" {
+		log.Warn("invitations_unavailable", "reason", "SMTP belum dikonfigurasi; pembuatan undangan akan ditolak")
+	}
 	auditHandler := audit.NewHandler(audit.NewService(pool), log)
-	identityHandler := identity.NewHandler(identity.NewService(pool, tokens), tokens, log, accessHandler)
+	identityHandler := identity.NewHandler(identitySvc, tokens, log, accessHandler)
 	departmentHandler := department.NewHandler(department.NewService(pool), log)
 	vendorHandler := vendor.NewHandler(vendor.NewService(pool), log)
 	budgetSvc := budget.NewService(pool)
@@ -72,7 +82,11 @@ func run() error {
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
-		Handler: server.NewRouter(log, pool, identityHandler.Mount,
+		Handler: server.NewRouterWith(server.Options{
+			HSTS: cfg.IsProduction(), RequestTimeout: cfg.RequestTimeout, CORSOrigins: cfg.CORSAllowedOrigins, TrustedProxies: cfg.TrustedProxies,
+			APILimiter:  httpx.NewLimiter(cfg.RateLimitAPIPerMin, cfg.RateLimitAPIBurst),
+			AuthLimiter: httpx.NewLimiter(cfg.RateLimitAuthPerMin, cfg.RateLimitAuthBurst),
+		}, log, pool, identityHandler.Mount,
 			func(r chi.Router) { accessHandler.Mount(r, identityHandler.Authn) },
 			func(r chi.Router) { auditHandler.Mount(r, identityHandler.Authn, accessHandler.Require) },
 			func(r chi.Router) { departmentHandler.Mount(r, identityHandler.Authn, accessHandler.Require) },
@@ -85,7 +99,12 @@ func run() error {
 				poHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
 				notificationHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
 			}),
+		// Batas koneksi: cegah slowloris dan koneksi menggantung; WriteTimeout > RequestTimeout agar respons error sempat terkirim.
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      cfg.RequestTimeout + 15*time.Second,
+		IdleTimeout:       90 * time.Second,
+		MaxHeaderBytes:    1 << 16,
 	}
 
 	// Worker pengiriman email (outbox); hanya jalan bila SMTP dikonfigurasi. Berhenti bersama sinyal shutdown.

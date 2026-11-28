@@ -15,13 +15,46 @@ import (
 // migrationLockID: kunci advisory tetap untuk serialisasi migration.
 const migrationLockID = 727_001
 
+// PoolOptions mengatur batas waktu sisi server agar satu query/transaksi tidak menahan koneksi tanpa batas.
+type PoolOptions struct {
+	StatementTimeout time.Duration // statement_timeout
+	LockTimeout      time.Duration // lock_timeout (menunggu row lock)
+	IdleInTxTimeout  time.Duration // idle_in_transaction_session_timeout
+}
+
+func (o PoolOptions) withDefaults() PoolOptions {
+	if o.StatementTimeout <= 0 {
+		o.StatementTimeout = 30 * time.Second
+	}
+	if o.LockTimeout <= 0 {
+		o.LockTimeout = 15 * time.Second
+	}
+	if o.IdleInTxTimeout <= 0 {
+		o.IdleInTxTimeout = 60 * time.Second
+	}
+	return o
+}
+
 func NewPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	return NewPoolWithOptions(ctx, url, PoolOptions{})
+}
+
+func NewPoolWithOptions(ctx context.Context, url string, opts PoolOptions) (*pgxpool.Pool, error) {
+	opts = opts.withDefaults()
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, fmt.Errorf("parse DATABASE_URL: %w", err)
 	}
 	cfg.MaxConns = 20
 	cfg.MaxConnLifetime = time.Hour
+	cfg.MaxConnIdleTime = 30 * time.Minute
+	cfg.HealthCheckPeriod = time.Minute
+	if cfg.ConnConfig.RuntimeParams == nil {
+		cfg.ConnConfig.RuntimeParams = map[string]string{}
+	}
+	cfg.ConnConfig.RuntimeParams["statement_timeout"] = fmt.Sprint(opts.StatementTimeout.Milliseconds())
+	cfg.ConnConfig.RuntimeParams["lock_timeout"] = fmt.Sprint(opts.LockTimeout.Milliseconds())
+	cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = fmt.Sprint(opts.IdleInTxTimeout.Milliseconds())
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
