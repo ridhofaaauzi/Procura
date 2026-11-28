@@ -23,6 +23,7 @@ import (
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/database"
 	"github.com/procura/procura/backend/internal/server"
+	"github.com/procura/procura/backend/internal/testutil"
 )
 
 type env struct {
@@ -79,7 +80,7 @@ func (e *env) call(t *testing.T, method, path, token string, body any) (int, []b
 	return resp.StatusCode, raw
 }
 
-func uniq(p string) string { return fmt.Sprintf("%s-%d@example.com", p, time.Now().UnixNano()) }
+func uniq(p string) string { return testutil.Uniq(p) }
 
 type actor struct{ token, refresh, org, membership string }
 

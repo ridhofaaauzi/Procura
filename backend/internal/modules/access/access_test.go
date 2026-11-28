@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -23,6 +22,7 @@ import (
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/database"
 	"github.com/procura/procura/backend/internal/server"
+	"github.com/procura/procura/backend/internal/testutil"
 )
 
 func TestEffectiveDenyWins(t *testing.T) {
@@ -103,7 +103,7 @@ func (e *env) call(t *testing.T, method, path, token string, body any) (int, map
 	return resp.StatusCode, m, raw
 }
 
-func uniq(p string) string { return fmt.Sprintf("%s-%d@example.com", p, time.Now().UnixNano()) }
+func uniq(p string) string { return testutil.Uniq(p) }
 
 type actor struct {
 	token, refresh, org, membership string

@@ -422,7 +422,7 @@ func (s *Service) ReleaseAll(ctx context.Context, tx pgx.Tx, p auth.Principal, r
 	released := map[string]string{}
 	for _, id := range ids {
 		var outstanding string
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(CASE type WHEN 'reserve' THEN amount ELSE -amount END),0)::text
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(CASE type WHEN 'reserve' THEN amount WHEN 'restore' THEN amount ELSE -amount END),0)::text
 			FROM budget_transactions WHERE budget_id=$1 AND reference_type=$2 AND reference_id=$3`,
 			id, refType, refID).Scan(&outstanding); err != nil {
 			return err
@@ -448,12 +448,20 @@ func (s *Service) ReleaseAll(ctx context.Context, tx pgx.Tx, p auth.Principal, r
 }
 
 func insertTx(ctx context.Context, tx pgx.Tx, p auth.Principal, budgetID, typ, amount, refType, refID string) error {
-	var by any
+	return insertTxDoc(ctx, tx, p, budgetID, typ, amount, refType, refID, "", "")
+}
+
+// insertTxDoc menambahkan baris ledger; docType/docID menunjuk dokumen yang menggerakkan saldo (mis. PO).
+func insertTxDoc(ctx context.Context, tx pgx.Tx, p auth.Principal, budgetID, typ, amount, refType, refID, docType, docID string) error {
+	var by, dt, di any
 	if p.MembershipID != "" {
 		by = p.MembershipID
 	}
+	if docID != "" {
+		dt, di = docType, docID
+	}
 	_, err := tx.Exec(ctx, `INSERT INTO budget_transactions
-		(organization_id, budget_id, type, amount, reference_type, reference_id, created_by)
-		VALUES ($1,$2,$3,$4::numeric,$5,$6,$7)`, p.OrgID, budgetID, typ, amount, refType, refID, by)
+		(organization_id, budget_id, type, amount, reference_type, reference_id, created_by, document_type, document_id)
+		VALUES ($1,$2,$3,$4::numeric,$5,$6,$7,$8,$9)`, p.OrgID, budgetID, typ, amount, refType, refID, by, dt, di)
 	return err
 }

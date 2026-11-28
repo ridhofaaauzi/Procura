@@ -4,6 +4,7 @@ package testutil
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -24,6 +25,7 @@ import (
 	"github.com/procura/procura/backend/internal/modules/budget"
 	"github.com/procura/procura/backend/internal/modules/department"
 	"github.com/procura/procura/backend/internal/modules/identity"
+	"github.com/procura/procura/backend/internal/modules/po"
 	"github.com/procura/procura/backend/internal/modules/pr"
 	"github.com/procura/procura/backend/internal/modules/quotation"
 	"github.com/procura/procura/backend/internal/modules/vendor"
@@ -70,6 +72,7 @@ func New(t *testing.T, migrationsDir string) *Env {
 	auph := approval.NewHandler(approvalSvc, log)
 	ph := pr.NewHandler(pr.NewService(pool, accessSvc, approvalSvc), log)
 	qh := quotation.NewHandler(quotation.NewService(pool), log)
+	poh := po.NewHandler(po.NewService(pool, budgetSvc), log)
 	auh := audit.NewHandler(audit.NewService(pool), log)
 	srv := httptest.NewServer(server.NewRouter(log, pool, ih.Mount,
 		func(r chi.Router) { ah.Mount(r, ih.Authn) },
@@ -79,7 +82,8 @@ func New(t *testing.T, migrationsDir string) *Env {
 		func(r chi.Router) { bh.Mount(r, ih.Authn, ah.Require) },
 		func(r chi.Router) { ph.Mount(r, ih.Authn, ah.Require, ah.RequireAny) },
 		func(r chi.Router) { auph.Mount(r, ih.Authn, ah.Require) },
-		func(r chi.Router) { qh.Mount(r, ih.Authn, ah.Require) }))
+		func(r chi.Router) { qh.Mount(r, ih.Authn, ah.Require) },
+		func(r chi.Router) { poh.Mount(r, ih.Authn, ah.Require) }))
 	t.Cleanup(srv.Close)
 	return &Env{srv: srv, Pool: pool}
 }
@@ -108,7 +112,12 @@ func (e *Env) Call(t *testing.T, method, path, token string, body any) (int, map
 	return resp.StatusCode, m, raw
 }
 
-func Uniq(p string) string { return fmt.Sprintf("%s-%d@example.com", p, time.Now().UnixNano()) }
+// Uniq membuat email unik lintas paket tes yang berjalan paralel: nanodetik saja bisa kembar pada jam kasar.
+func Uniq(p string) string {
+	b := make([]byte, 6)
+	_, _ = rand.Read(b)
+	return fmt.Sprintf("%s-%d-%x@example.com", p, time.Now().UnixNano(), b)
+}
 
 func (e *Env) member(t *testing.T, token, org string) Actor {
 	_, me, _ := e.Call(t, "GET", "/me", token, nil)

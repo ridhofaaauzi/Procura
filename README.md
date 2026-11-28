@@ -113,8 +113,19 @@ Stage berurutan (sequential); semua approver dalam satu stage wajib menyetujui (
 
 Quotation terikat pada satu revision PR (composite FK menjamin item dan revision milik PR yang sama). Baris menawar harga satuan per item PR (boleh sebagian item); kuantitas mengikuti PR; `total_amount` dihitung dari baris. Hanya untuk PR `in_approval`/`approved` pada revision aktif; vendor harus `active`; satu quotation aktif per vendor per revision. Status `received` → `selected` (satu per revision, memilih yang lain menggantikan yang sebelumnya) / `withdrawn` (final). Quotation hanya dapat diubah saat `received` dan PR masih hidup; quotation pada revision lama tetap terbaca. Jumlah minimum quotation belum diterapkan (TBD-05). Detail item PR sekarang menyertakan `id` (dipakai sebagai `pr_item_id`). Event audit (entity `quotation`): `quotation.create|update|select|unselect|withdraw`. Rancangan: [docs/schema-quotation-draft.md](docs/schema-quotation-draft.md).
 
+## Purchase Order (`/api/v1`, semua butuh Bearer)
+| Method | Path | Permission |
+|---|---|---|
+| POST | `/purchase-requests/{id}/purchase-orders` (`vendor_id`, `items:[{pr_item_id, quantity, unit_price}]`, opsional `quotation_id`, `expected_delivery`, `notes`) | `po.manage` |
+| GET | `/purchase-requests/{id}/purchase-orders`, `/purchase-requests/{id}/order-status` (kuantitas dipesan dan sisa per item) | `po.read` |
+| GET | `/purchase-orders` (`status`, `vendor_id`, `purchase_request_id`, `q`, `limit`, `cursor`), `/purchase-orders/{id}` | `po.read` |
+| PATCH | `/purchase-orders/{id}` (hanya draft; `items` mengganti seluruh baris) | `po.manage` |
+| POST | `/purchase-orders/{id}/issue`, `/purchase-orders/{id}/cancel` (`reason` wajib) | `po.manage` |
+
+Satu PO = satu vendor dengan item dari satu PR `approved`; satu PR dapat menghasilkan banyak PO. Kuantitas kumulatif PO aktif (draft + issued) per item tidak boleh melebihi kuantitas PR (409 `quantity_exceeded`; dijaga lock baris PR dan trigger database). Status `draft` → `issued` → `cancelled`: issue memberi nomor `PO-<tahun>-<5 digit>`, membekukan PO (trigger), dan memindahkan nilainya dari reservation PR ke `used` budget; total PO aktif tidak boleh melebihi reservation PR (409 `budget_unavailable`, PO tetap draft). Cancel PO yang sudah terbit mengembalikan budget dan kuantitas. Sisa reservation tidak dilepas otomatis (TBD-03). Event audit: `po.create|update|issue|cancel`, `budget.consume|restore`. Rancangan: [docs/schema-po-draft.md](docs/schema-po-draft.md).
+
 Test integrasi memakai database terpisah (`TEST_DATABASE_URL`, lihat `.env.example`):
 `docker exec procura-db-1 psql -U procura -d procura -c "CREATE DATABASE procura_test"`
 
 ## Status
-Foundation, Identity, Authorization, Audit Trail, Departemen, Vendor, dan Budget (termasuk reservation atomik) selesai. Purchase Request (draft, item, submit, cancel) selesai. Workflow approval (sequential/parallel, reject, pengajuan ulang, reservation budget saat approval akhir) selesai. Quotation (catat, pilih satu per revision, withdraw) selesai. Berikutnya: Purchase Order (multi-PO dari satu PR, kuantitas kumulatif tidak melebihi PR, PRD bagian 11.1), lalu notifikasi dan frontend. Skema bisnis menunggu validasi Physical Database Schema; open question di PRD bagian 12.2 (TBD-01, 02, 08 sudah diputuskan, TBD-11 sebagian).
+Foundation, Identity, Authorization, Audit Trail, Departemen, Vendor, dan Budget (termasuk reservation atomik) selesai. Purchase Request (draft, item, submit, cancel) selesai. Workflow approval (sequential/parallel, reject, pengajuan ulang, reservation budget saat approval akhir) selesai. Quotation (catat, pilih satu per revision, withdraw) selesai. Purchase Order (multi-PO dari satu PR, kuantitas kumulatif, konsumsi budget) selesai; backend untuk alur PR sampai PO lengkap. Berikutnya: notifikasi (FR-NOT), frontend (dashboard, approval inbox), lalu hardening (PRD bagian 11.1) dan penutupan open question TBD-03/04/05/06/07. Skema bisnis menunggu validasi Physical Database Schema; open question di PRD bagian 12.2 (TBD-01, 02, 08 sudah diputuskan, TBD-11 sebagian).

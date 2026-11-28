@@ -3,7 +3,6 @@ package identity_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/procura/procura/backend/internal/modules/identity"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/database"
+	"github.com/procura/procura/backend/internal/testutil"
 )
 
 // Test integrasi: membutuhkan TEST_DATABASE_URL (database terpisah dari dev).
@@ -34,7 +34,7 @@ func setup(t *testing.T) *identity.Service {
 }
 
 func email(prefix string) string {
-	return fmt.Sprintf("%s-%d@example.com", prefix, time.Now().UnixNano())
+	return testutil.Uniq(prefix)
 }
 
 func register(t *testing.T, s *identity.Service, em, org string) *identity.Session {
