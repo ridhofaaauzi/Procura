@@ -20,6 +20,7 @@ import (
 	"github.com/procura/procura/backend/internal/modules/department"
 	"github.com/procura/procura/backend/internal/modules/identity"
 	"github.com/procura/procura/backend/internal/modules/pr"
+	"github.com/procura/procura/backend/internal/modules/quotation"
 	"github.com/procura/procura/backend/internal/modules/vendor"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/database"
@@ -62,6 +63,7 @@ func run() error {
 	approvalSvc := approval.NewService(pool, accessSvc, budgetSvc)
 	approvalHandler := approval.NewHandler(approvalSvc, log)
 	prHandler := pr.NewHandler(pr.NewService(pool, accessSvc, approvalSvc), log)
+	quotationHandler := quotation.NewHandler(quotation.NewService(pool), log)
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
@@ -74,6 +76,7 @@ func run() error {
 			func(r chi.Router) {
 				prHandler.Mount(r, identityHandler.Authn, accessHandler.Require, accessHandler.RequireAny)
 				approvalHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
+				quotationHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
 			}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

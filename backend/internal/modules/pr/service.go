@@ -76,6 +76,7 @@ type PR struct {
 }
 
 type Item struct {
+	ID          string  `json:"id"`
 	LineNo      int     `json:"line_no"`
 	Description string  `json:"description"`
 	Quantity    string  `json:"quantity"`
@@ -305,7 +306,7 @@ func (s *Service) revision(ctx context.Context, orgID, prID string, no int) (*Re
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(ctx, `SELECT line_no, description, quantity::text, unit, unit_price::text,
+	rows, err := s.db.Query(ctx, `SELECT id, line_no, description, quantity::text, unit, unit_price::text,
 		ROUND(quantity*unit_price,2)::text, notes FROM pr_items WHERE revision_id=$1 ORDER BY line_no`, revID)
 	if err != nil {
 		return nil, err
@@ -314,7 +315,7 @@ func (s *Service) revision(ctx context.Context, orgID, prID string, no int) (*Re
 	rev.Items = []Item{}
 	for rows.Next() {
 		var it Item
-		if err := rows.Scan(&it.LineNo, &it.Description, &it.Quantity, &it.Unit, &it.UnitPrice, &it.LineTotal, &it.Notes); err != nil {
+		if err := rows.Scan(&it.ID, &it.LineNo, &it.Description, &it.Quantity, &it.Unit, &it.UnitPrice, &it.LineTotal, &it.Notes); err != nil {
 			return nil, err
 		}
 		rev.Items = append(rev.Items, it)
