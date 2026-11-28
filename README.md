@@ -76,8 +76,22 @@ Daftar mendukung `status`, `q` (cari nama/kode, vendor juga NPWP), `limit` (maks
 
 Nominal dikirim sebagai angka atau string desimal (maks 2 desimal) dan dibalas sebagai string. Aturan (TBD-02): budget departemen adalah sumber utama tanpa fallback; budget organisasi tahun yang sama, bila ada, menjadi batas atas tambahan. Reservation tidak punya endpoint HTTP: modul PR/PO memanggil `budget.Service.Reserve` dan `ReleaseAll` di dalam transaksinya, sehingga persetujuan akhir dan reservation commit bersama. Baris budget dikunci (organisasi dulu, lalu departemen), saldo diperbarui bersama ledger append-only `budget_transactions`, dan `CHECK (reserved + used <= amount)` menjadi pagar terakhir. Kapan reservation dilepas (TBD-03) dan tipe ledger `consume` belum diimplementasi. Rancangan: [docs/schema-budget-draft.md](docs/schema-budget-draft.md). Event audit: `budget.create|update|reserve|release`.
 
+## Purchase Request (`/api/v1`, semua butuh Bearer)
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/purchase-requests` (`status`, `department_id`, `mine`, `q`, `limit`, `cursor`) | `pr.read` atau `pr.read_all` |
+| GET | `/purchase-requests/{id}`, `/{id}/revisions/{no}`, `/{id}/timeline` | `pr.read` atau `pr.read_all` |
+| POST | `/purchase-requests` (`department_id`, `title`, opsional `justification`, `needed_by`, `items`) | `pr.create` |
+| PATCH | `/purchase-requests/{id}` (hanya draft) | `pr.create` |
+| PUT | `/purchase-requests/{id}/items` (mengganti seluruh item, hanya draft) | `pr.create` |
+| POST | `/purchase-requests/{id}/submit`, `/{id}/cancel` (body opsional `{"reason"}`) | `pr.create` |
+
+Status: `draft`, `in_approval`, `approved`, `rejected`, `cancelled` (TBD-11). PR memiliki revision; isinya (judul, item) ada di `pr_revisions`/`pr_items`. Submit membekukan revision (trigger database melarang perubahan), memberi nomor `PR-<tahun>-<5 digit>` pada submit pertama (counter per organisasi per tahun, tanpa celah), dan memindahkan PR ke `in_approval`. Pembentukan approval cycle, approve/reject, dan pengajuan ulang (revision baru) dikerjakan di tahap Workflow. Cancel boleh dari `draft`, `in_approval`, dan `rejected`; setelah `approved` belum (TBD-04).
+
+Aturan akses: PR hanya dibuat atas departemen aktif yang pemohonnya anggotanya; hanya pemohon yang boleh mengubah PR-nya (pemegang `pr.read_all` yang bukan pemohon mendapat 403, pihak lain 404); `pr.read` hanya memperlihatkan PR sendiri, `pr.read_all` seluruh PR organisasi. Item: kuantitas maks 3 desimal (> 0), estimasi harga maks 2 desimal, maks 200 item; total dihitung dari `ROUND(qty * harga, 2)` per baris. Event audit (juga sumber timeline): `pr.create|update|items_replace|submit|cancel`. Rancangan: [docs/schema-pr-draft.md](docs/schema-pr-draft.md).
+
 Test integrasi memakai database terpisah (`TEST_DATABASE_URL`, lihat `.env.example`):
 `docker exec procura-db-1 psql -U procura -d procura -c "CREATE DATABASE procura_test"`
 
 ## Status
-Foundation, Identity, Authorization, Audit Trail, Departemen, Vendor, dan Budget (termasuk reservation atomik) selesai. Berikutnya: PR dan item (Procurement core, PRD bagian 11.1), lalu Workflow yang memanggil reservation. Skema bisnis menunggu validasi Physical Database Schema; open question di PRD bagian 12.2 (TBD-01, 02, 08 sudah diputuskan, TBD-11 sebagian).
+Foundation, Identity, Authorization, Audit Trail, Departemen, Vendor, dan Budget (termasuk reservation atomik) selesai. Purchase Request (draft, item, submit, cancel) selesai. Berikutnya: Workflow (approval cycle sequential/parallel, reject dan pengajuan ulang sebagai revision baru, reservation budget setelah approval akhir; PRD bagian 11.1). Skema bisnis menunggu validasi Physical Database Schema; open question di PRD bagian 12.2 (TBD-01, 02, 08 sudah diputuskan, TBD-11 sebagian).

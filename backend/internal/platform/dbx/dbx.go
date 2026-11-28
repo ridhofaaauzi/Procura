@@ -4,6 +4,7 @@ package dbx
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
@@ -50,4 +51,22 @@ func ClampLimit(n int) int {
 		return 100
 	}
 	return n
+}
+
+var ErrInvalidDecimal = errors.New("nominal desimal tidak valid")
+
+// ParseDecimal memvalidasi angka desimal non-negatif tanpa tanda/eksponen: maksimal intDigits digit
+// bulat dan scale digit pecahan. Mengembalikan string asli dan apakah nilainya nol.
+func ParseDecimal(n json.Number, intDigits, scale int) (string, bool, error) {
+	s := n.String()
+	whole, frac, _ := strings.Cut(s, ".")
+	if whole == "" || len(whole) > intDigits || len(frac) > scale || (strings.Contains(s, ".") && frac == "") {
+		return "", false, ErrInvalidDecimal
+	}
+	for _, c := range whole + frac {
+		if c < '0' || c > '9' {
+			return "", false, ErrInvalidDecimal
+		}
+	}
+	return s, strings.Trim(s, "0.") == "", nil
 }

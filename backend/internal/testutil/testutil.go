@@ -23,6 +23,7 @@ import (
 	"github.com/procura/procura/backend/internal/modules/budget"
 	"github.com/procura/procura/backend/internal/modules/department"
 	"github.com/procura/procura/backend/internal/modules/identity"
+	"github.com/procura/procura/backend/internal/modules/pr"
 	"github.com/procura/procura/backend/internal/modules/vendor"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/database"
@@ -56,18 +57,21 @@ func New(t *testing.T, migrationsDir string) *Env {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	tokens := auth.NewTokenIssuer("test-secret-test-secret-test-secret-1", 5*time.Minute)
-	ah := access.NewHandler(access.NewService(pool), log)
+	accessSvc := access.NewService(pool)
+	ah := access.NewHandler(accessSvc, log)
 	ih := identity.NewHandler(identity.NewService(pool, tokens), tokens, log, ah)
 	dh := department.NewHandler(department.NewService(pool), log)
 	vh := vendor.NewHandler(vendor.NewService(pool), log)
 	bh := budget.NewHandler(budget.NewService(pool), log)
+	ph := pr.NewHandler(pr.NewService(pool, accessSvc), log)
 	auh := audit.NewHandler(audit.NewService(pool), log)
 	srv := httptest.NewServer(server.NewRouter(log, pool, ih.Mount,
 		func(r chi.Router) { ah.Mount(r, ih.Authn) },
 		func(r chi.Router) { auh.Mount(r, ih.Authn, ah.Require) },
 		func(r chi.Router) { dh.Mount(r, ih.Authn, ah.Require) },
 		func(r chi.Router) { vh.Mount(r, ih.Authn, ah.Require) },
-		func(r chi.Router) { bh.Mount(r, ih.Authn, ah.Require) }))
+		func(r chi.Router) { bh.Mount(r, ih.Authn, ah.Require) },
+		func(r chi.Router) { ph.Mount(r, ih.Authn, ah.Require, ah.RequireAny) }))
 	t.Cleanup(srv.Close)
 	return &Env{srv: srv, Pool: pool}
 }

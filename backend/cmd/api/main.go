@@ -18,6 +18,7 @@ import (
 	"github.com/procura/procura/backend/internal/modules/budget"
 	"github.com/procura/procura/backend/internal/modules/department"
 	"github.com/procura/procura/backend/internal/modules/identity"
+	"github.com/procura/procura/backend/internal/modules/pr"
 	"github.com/procura/procura/backend/internal/modules/vendor"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/database"
@@ -49,12 +50,14 @@ func run() error {
 	defer pool.Close()
 
 	tokens := auth.NewTokenIssuer(cfg.JWTSecret, 15*time.Minute)
-	accessHandler := access.NewHandler(access.NewService(pool), log)
+	accessSvc := access.NewService(pool)
+	accessHandler := access.NewHandler(accessSvc, log)
 	auditHandler := audit.NewHandler(audit.NewService(pool), log)
 	identityHandler := identity.NewHandler(identity.NewService(pool, tokens), tokens, log, accessHandler)
 	departmentHandler := department.NewHandler(department.NewService(pool), log)
 	vendorHandler := vendor.NewHandler(vendor.NewService(pool), log)
 	budgetHandler := budget.NewHandler(budget.NewService(pool), log)
+	prHandler := pr.NewHandler(pr.NewService(pool, accessSvc), log)
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
@@ -63,7 +66,10 @@ func run() error {
 			func(r chi.Router) { auditHandler.Mount(r, identityHandler.Authn, accessHandler.Require) },
 			func(r chi.Router) { departmentHandler.Mount(r, identityHandler.Authn, accessHandler.Require) },
 			func(r chi.Router) { vendorHandler.Mount(r, identityHandler.Authn, accessHandler.Require) },
-			func(r chi.Router) { budgetHandler.Mount(r, identityHandler.Authn, accessHandler.Require) }),
+			func(r chi.Router) { budgetHandler.Mount(r, identityHandler.Authn, accessHandler.Require) },
+			func(r chi.Router) {
+				prHandler.Mount(r, identityHandler.Authn, accessHandler.Require, accessHandler.RequireAny)
+			}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

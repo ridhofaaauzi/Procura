@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -38,6 +39,31 @@ func (h *Handler) Require(code string) func(http.Handler) http.Handler {
 				return
 			}
 			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// RequireAny lolos bila principal memiliki salah satu permission.
+func (h *Handler) RequireAny(codes ...string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p, ok := auth.PrincipalFrom(r.Context())
+			if !ok {
+				httpx.Error(w, r, http.StatusUnauthorized, "unauthenticated", "autentikasi diperlukan")
+				return
+			}
+			set, err := h.svc.Resolve(r.Context(), p.OrgID, p.MembershipID)
+			if err != nil {
+				h.fail(w, r, err)
+				return
+			}
+			for _, c := range codes {
+				if set[c] {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+			httpx.Error(w, r, http.StatusForbidden, "forbidden", "tidak memiliki permission: "+strings.Join(codes, " atau "))
 		})
 	}
 }
