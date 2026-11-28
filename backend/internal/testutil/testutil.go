@@ -15,10 +15,12 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/procura/procura/backend/internal/config"
 	"github.com/procura/procura/backend/internal/modules/access"
 	"github.com/procura/procura/backend/internal/modules/audit"
+	"github.com/procura/procura/backend/internal/modules/budget"
 	"github.com/procura/procura/backend/internal/modules/department"
 	"github.com/procura/procura/backend/internal/modules/identity"
 	"github.com/procura/procura/backend/internal/modules/vendor"
@@ -27,7 +29,11 @@ import (
 	"github.com/procura/procura/backend/internal/server"
 )
 
-type Env struct{ srv *httptest.Server }
+// Pool dibuka untuk tes yang memanggil service langsung (mis. concurrency).
+type Env struct {
+	srv  *httptest.Server
+	Pool *pgxpool.Pool
+}
 
 type Actor struct{ Token, Org, Membership string }
 
@@ -54,14 +60,16 @@ func New(t *testing.T, migrationsDir string) *Env {
 	ih := identity.NewHandler(identity.NewService(pool, tokens), tokens, log, ah)
 	dh := department.NewHandler(department.NewService(pool), log)
 	vh := vendor.NewHandler(vendor.NewService(pool), log)
+	bh := budget.NewHandler(budget.NewService(pool), log)
 	auh := audit.NewHandler(audit.NewService(pool), log)
 	srv := httptest.NewServer(server.NewRouter(log, pool, ih.Mount,
 		func(r chi.Router) { ah.Mount(r, ih.Authn) },
 		func(r chi.Router) { auh.Mount(r, ih.Authn, ah.Require) },
 		func(r chi.Router) { dh.Mount(r, ih.Authn, ah.Require) },
-		func(r chi.Router) { vh.Mount(r, ih.Authn, ah.Require) }))
+		func(r chi.Router) { vh.Mount(r, ih.Authn, ah.Require) },
+		func(r chi.Router) { bh.Mount(r, ih.Authn, ah.Require) }))
 	t.Cleanup(srv.Close)
-	return &Env{srv}
+	return &Env{srv: srv, Pool: pool}
 }
 
 // Call mengirim request ke /api/v1<path>; mengembalikan status, body JSON object (jika ada), dan body mentah.

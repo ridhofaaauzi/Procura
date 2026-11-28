@@ -66,8 +66,18 @@ Modul baru wajib memanggil `audit.Record(ctx, tx, ...)` untuk aksi create, updat
 
 Daftar mendukung `status`, `q` (cari nama/kode, vendor juga NPWP), `limit` (maks 100), dan `cursor` (urut kode). Kode unik per organisasi tanpa membedakan huruf besar-kecil; NPWP vendor unik per organisasi bila diisi. Departemen dan vendor tidak dihapus, hanya dinonaktifkan (`inactive`; vendor juga `blocked`). Event audit: `department.create|update|member_add|member_remove`, `vendor.create|update`. Rancangan skema: [docs/schema-department-vendor-draft.md](docs/schema-department-vendor-draft.md).
 
+## Budget (`/api/v1`, semua butuh Bearer)
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/budgets` (filter `fiscal_year`, `department_id`; `limit`, `cursor`), `/budgets/{id}` | `budget.read` |
+| GET | `/budgets/{id}/transactions` (ledger, terbaru dulu) | `budget.read` |
+| POST | `/budgets` (`fiscal_year`, `department_id` atau null untuk budget organisasi, `amount`) | `budget.manage` |
+| PATCH | `/budgets/{id}` (`amount`; tidak boleh di bawah reserved + terpakai) | `budget.manage` |
+
+Nominal dikirim sebagai angka atau string desimal (maks 2 desimal) dan dibalas sebagai string. Aturan (TBD-02): budget departemen adalah sumber utama tanpa fallback; budget organisasi tahun yang sama, bila ada, menjadi batas atas tambahan. Reservation tidak punya endpoint HTTP: modul PR/PO memanggil `budget.Service.Reserve` dan `ReleaseAll` di dalam transaksinya, sehingga persetujuan akhir dan reservation commit bersama. Baris budget dikunci (organisasi dulu, lalu departemen), saldo diperbarui bersama ledger append-only `budget_transactions`, dan `CHECK (reserved + used <= amount)` menjadi pagar terakhir. Kapan reservation dilepas (TBD-03) dan tipe ledger `consume` belum diimplementasi. Rancangan: [docs/schema-budget-draft.md](docs/schema-budget-draft.md). Event audit: `budget.create|update|reserve|release`.
+
 Test integrasi memakai database terpisah (`TEST_DATABASE_URL`, lihat `.env.example`):
 `docker exec procura-db-1 psql -U procura -d procura -c "CREATE DATABASE procura_test"`
 
 ## Status
-Foundation, Identity, Authorization, Audit Trail, serta Departemen dan Vendor selesai. Berikutnya: budget dan PR (Procurement core, PRD bagian 11.1). Skema bisnis menunggu validasi Physical Database Schema; open question di PRD bagian 12.2 (TBD-01, 02, 08 sudah diputuskan, TBD-11 sebagian).
+Foundation, Identity, Authorization, Audit Trail, Departemen, Vendor, dan Budget (termasuk reservation atomik) selesai. Berikutnya: PR dan item (Procurement core, PRD bagian 11.1), lalu Workflow yang memanggil reservation. Skema bisnis menunggu validasi Physical Database Schema; open question di PRD bagian 12.2 (TBD-01, 02, 08 sudah diputuskan, TBD-11 sebagian).
