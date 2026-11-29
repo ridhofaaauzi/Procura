@@ -12,9 +12,13 @@ import (
 
 func main() {
 	config.LoadDotEnv()
-	url := os.Getenv("DATABASE_URL")
+	// MIGRATE_DATABASE_URL = role pemilik skema (berhak DDL); jika kosong dipakai DATABASE_URL (dev, satu role).
+	url := os.Getenv("MIGRATE_DATABASE_URL")
 	if url == "" {
-		fmt.Fprintln(os.Stderr, "DATABASE_URL wajib diisi")
+		url = os.Getenv("DATABASE_URL")
+	}
+	if url == "" {
+		fmt.Fprintln(os.Stderr, "MIGRATE_DATABASE_URL atau DATABASE_URL wajib diisi")
 		os.Exit(1)
 	}
 	cmd := "up"

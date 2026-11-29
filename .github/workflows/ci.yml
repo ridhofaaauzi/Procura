@@ -4,6 +4,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -29,11 +32,53 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: backend/go.mod
+      - name: Format
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - run: go vet ./...
-      - run: go test ./...
+      # -race wajib: worker notifikasi, limiter, dan tes konkurensi budget/lockout memakai goroutine.
+      - run: go test -race -count=1 ./...
         env:
           JWT_SECRET: ci-secret-ci-secret-ci-secret-ci-1
       - run: go run ./cmd/migrate up
+      - name: Vulnerability scan (govulncheck)
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  # Memastikan role runtime tanpa hak DDL benar-benar bisa menjalankan aplikasi (least privilege).
+  app-role:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: procura
+          POSTGRES_PASSWORD: procura_dev
+          POSTGRES_DB: procura
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U procura" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+      - name: Buat role aplikasi
+        run: |
+          PGPASSWORD=procura_dev psql -h localhost -U procura -d procura \
+            -c "CREATE ROLE procura_app LOGIN PASSWORD 'app_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE"
+      - name: Migrasi sebagai pemilik skema
+        run: go run ./cmd/migrate up
+        env:
+          MIGRATE_DATABASE_URL: postgres://procura:procura_dev@localhost:5432/procura?sslmode=disable
+      - name: Role aplikasi tidak boleh DDL maupun mengubah audit trail
+        run: |
+          export PGPASSWORD=app_pw
+          if psql -h localhost -U procura_app -d procura -c "CREATE TABLE x(i int)"; then echo "DDL seharusnya ditolak"; exit 1; fi
+          if psql -h localhost -U procura_app -d procura -c "UPDATE audit_logs SET action='x'"; then echo "UPDATE audit_logs seharusnya ditolak"; exit 1; fi
+          psql -h localhost -U procura_app -d procura -c "SELECT count(*) FROM users"
 
   frontend:
     runs-on: ubuntu-latest
@@ -48,6 +93,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

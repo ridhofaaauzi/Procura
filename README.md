@@ -143,6 +143,12 @@ Konfigurasi lewat environment (default dan daftar lengkap di `.env.example`):
 - **Undangan**: token tidak pernah dikembalikan ke pembuat undangan. Token dikirim ke email penerima lewat outbox (`outbound_emails`, worker dan retry yang sama dengan notifikasi) dan isinya dihapus setelah terkirim atau diterima. Tanpa SMTP, pembuatan undangan ditolak (503 `email_not_configured`), kecuali `APP_ENV=development` yang mengembalikan token agar alur lokal tetap dapat dicoba. Pemantauan: `GET /notifications/outbound-emails` (`audit.read`), antre ulang `POST /notifications/outbound-emails/{id}/retry` (`org.manage`). `APP_PUBLIC_URL` (opsional) membentuk tautan penerimaan dengan token di fragmen URL.
 - ID path/body yang bukan UUID pada modul `access` kini 404 (sebelumnya 500).
 
+## Kesiapan produksi (audit Tahap 4)
+- **Role database terpisah**: migration dijalankan sebagai pemilik skema (`MIGRATE_DATABASE_URL`, jika kosong memakai `DATABASE_URL`), sedangkan aplikasi berjalan sebagai role `procura_app` (`DATABASE_URL`) yang hanya punya DML: tanpa DDL, tanpa `UPDATE/DELETE/TRUNCATE` pada `audit_logs`, tanpa akses `goose_db_version`. Role dibuat sebelum migration (`deploy/db/init-roles.sh`, otomatis lewat docker-compose pada volume baru; volume lama tetap satu role). Migration `00013` memberi hak hanya jika role itu ada.
+- **CI**: `gofmt`, `go vet`, `go test -race`, `govulncheck`, `npm audit`, dan job `app-role` yang memastikan role aplikasi menolak DDL dan perubahan audit trail.
+- **Image**: `HEALTHCHECK` memakai `/healthz`; `/readyz` mengecek database.
+- Go dinaikkan ke 1.27.4 (perbaikan GO-2026-6859 di net/http).
+
 Test integrasi memakai database terpisah (`TEST_DATABASE_URL`, lihat `.env.example`):
 `docker exec procura-db-1 psql -U procura -d procura -c "CREATE DATABASE procura_test"`
 
