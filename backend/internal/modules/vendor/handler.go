@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strconv"
 
 	"github.com/go-chi/chi/v5"
 
@@ -34,14 +33,12 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFrom(r.Context())
 	qv := r.URL.Query()
 	f := Filter{Status: qv.Get("status"), Q: qv.Get("q"), Cursor: qv.Get("cursor")}
-	if v := qv.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 {
-			h.fail(w, r, ErrInvalidInput)
-			return
-		}
-		f.Limit = n
+	limit, ok := httpx.ParseLimit(qv.Get("limit"))
+	if !ok {
+		h.fail(w, r, ErrInvalidInput)
+		return
 	}
+	f.Limit = limit
 	page, err := h.svc.List(r.Context(), p.OrgID, f)
 	if err != nil {
 		h.fail(w, r, err)

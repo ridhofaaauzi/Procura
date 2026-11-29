@@ -38,13 +38,11 @@ func (h *Handler) Mount(r chi.Router, authn func(http.Handler) http.Handler, req
 func (h *Handler) filter(r *http.Request) (Filter, error) {
 	qv := r.URL.Query()
 	f := Filter{VendorID: qv.Get("vendor_id"), Status: qv.Get("status"), PRID: qv.Get("purchase_request_id"), Cursor: qv.Get("cursor")}
-	if v := qv.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 {
-			return f, ErrInvalidInput
-		}
-		f.Limit = n
+	limit, ok := httpx.ParseLimit(qv.Get("limit"))
+	if !ok {
+		return f, ErrInvalidInput
 	}
+	f.Limit = limit
 	if v := qv.Get("revision_no"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {

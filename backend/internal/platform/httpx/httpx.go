@@ -10,6 +10,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -126,4 +127,17 @@ func Internal(w http.ResponseWriter, r *http.Request, log *slog.Logger, scope st
 func isQueryTimeout(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && (pg.Code == "57014" || pg.Code == "55P03")
+}
+
+// ParseLimit membaca parameter ?limit=. Kosong -> (0, true) agar service memakai default;
+// bukan bilangan bulat >= 1 -> (0, false) dan pemanggil menjawab invalid_input. Batas atas ditegakkan service (dbx.ClampLimit).
+func ParseLimit(v string) (int, bool) {
+	if v == "" {
+		return 0, true
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		return 0, false
+	}
+	return n, true
 }

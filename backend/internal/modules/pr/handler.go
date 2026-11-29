@@ -54,14 +54,12 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Mine = b
 	}
-	if v := qv.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 {
-			h.fail(w, r, ErrInvalidInput)
-			return
-		}
-		f.Limit = n
+	limit, ok := httpx.ParseLimit(qv.Get("limit"))
+	if !ok {
+		h.fail(w, r, ErrInvalidInput)
+		return
 	}
+	f.Limit = limit
 	page, err := h.svc.List(r.Context(), p, f)
 	h.respond(w, r, http.StatusOK, page, err)
 }

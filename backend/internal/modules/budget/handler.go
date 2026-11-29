@@ -35,12 +35,8 @@ func (h *Handler) Mount(r chi.Router, authn func(http.Handler) http.Handler, req
 }
 
 func limitParam(r *http.Request) (int, error) {
-	v := r.URL.Query().Get("limit")
-	if v == "" {
-		return 0, nil
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil || n < 1 {
+	n, ok := httpx.ParseLimit(r.URL.Query().Get("limit"))
+	if !ok {
 		return 0, ErrInvalidInput
 	}
 	return n, nil

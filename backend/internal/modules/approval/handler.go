@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strconv"
 
 	"github.com/go-chi/chi/v5"
 
@@ -70,14 +69,10 @@ func (h *Handler) deleteDepartment(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) inbox(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFrom(r.Context())
-	limit := 0
-	if v := r.URL.Query().Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 {
-			h.fail(w, r, ErrInvalidInput)
-			return
-		}
-		limit = n
+	limit, ok := httpx.ParseLimit(r.URL.Query().Get("limit"))
+	if !ok {
+		h.fail(w, r, ErrInvalidInput)
+		return
 	}
 	page, err := h.svc.Inbox(r.Context(), p, limit, r.URL.Query().Get("cursor"))
 	h.respond(w, r, http.StatusOK, page, err)
