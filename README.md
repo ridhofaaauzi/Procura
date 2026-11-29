@@ -152,5 +152,12 @@ Konfigurasi lewat environment (default dan daftar lengkap di `.env.example`):
 Test integrasi memakai database terpisah (`TEST_DATABASE_URL`, lihat `.env.example`):
 `docker exec procura-db-1 psql -U procura -d procura -c "CREATE DATABASE procura_test"`
 
+## Frontend (`frontend/`)
+React + TypeScript + Vite, Tailwind CSS v4 + shadcn/ui, React Router, TanStack Query. Irisan pertama: login/registrasi, daftar-buat-ubah-detail PR, submit/cancel/revisi, Approval Inbox (setujui/tolak dengan konfirmasi), pusat notifikasi; navigasi dan halaman mengikuti permission efektif (`/me/permissions`; hanya tampilan, otorisasi tetap di backend).
+- Sesi: access token di memori, refresh token di `sessionStorage` (per tab); 401 memicu refresh otomatis satu kali (permintaan paralel berbagi satu refresh).
+- Dev: `npm run dev` (proxy `/api` ke `localhost:8080`; ubah dengan `API_PROXY=http://localhost:PORT`). `npm test`, `npm run typecheck`, `npm run build`.
+- Produksi: nginx menyajikan SPA (fallback `index.html`) dan meneruskan `/api/` ke host `api:8080`.
+- Belum: Vendor, Quotation, PO, Budget, Administrasi, dan dashboard.
+
 ## Status
 Foundation, Identity, Authorization, Audit Trail, Departemen, Vendor, dan Budget (termasuk reservation atomik) selesai. Purchase Request (draft, item, submit, cancel) selesai. Workflow approval (sequential/parallel, reject, pengajuan ulang, reservation budget saat approval akhir) selesai. Quotation (catat, pilih satu per revision, withdraw) selesai. Purchase Order (multi-PO dari satu PR, kuantitas kumulatif, konsumsi budget) selesai; backend untuk alur PR sampai PO lengkap. Notifikasi (in-app + email via outbox) selesai; seluruh modul backend MVP sudah ada. Berikutnya: frontend (dashboard, approval inbox, pusat notifikasi), dashboard/reporting dasar (P1), lalu hardening (rate limiting, backup/restore, CI; PRD bagian 11.1) dan penutupan open question TBD-03/04/05/06/07. Skema bisnis menunggu validasi Physical Database Schema; open question di PRD bagian 12.2 (TBD-01, 02, 08 sudah diputuskan, TBD-11 sebagian).
