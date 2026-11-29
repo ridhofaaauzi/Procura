@@ -3,12 +3,16 @@
 package httpx
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type ErrorBody struct {
@@ -97,4 +101,29 @@ func Recover(log *slog.Logger) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// Internal menangani error tak terduga tanpa membocorkan detail ke klien. Deadline terlampaui
+// (timeout request atau statement_timeout database) menjadi 503 yang bisa dicoba ulang, bukan 500;
+// pembatalan oleh klien dicatat sebagai debug karena bukan kesalahan server.
+func Internal(w http.ResponseWriter, r *http.Request, log *slog.Logger, scope string, err error) {
+	rid := w.Header().Get("X-Request-ID")
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) || isQueryTimeout(err):
+		log.Warn(scope+"_timeout", "error", err, "request_id", rid)
+		w.Header().Set("Retry-After", "1")
+		Error(w, r, http.StatusServiceUnavailable, "timeout", "permintaan melewati batas waktu, coba lagi")
+	case errors.Is(err, context.Canceled):
+		log.Debug(scope+"_canceled", "request_id", rid)
+		Error(w, r, http.StatusServiceUnavailable, "canceled", "permintaan dibatalkan")
+	default:
+		log.Error(scope, "error", err, "request_id", rid)
+		Error(w, r, http.StatusInternalServerError, "internal_error", "terjadi kesalahan pada server")
+	}
+}
+
+// isQueryTimeout mengenali SQLSTATE 57014 (query_canceled: statement_timeout) dan 55P03 (lock_not_available: lock_timeout).
+func isQueryTimeout(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && (pg.Code == "57014" || pg.Code == "55P03")
 }

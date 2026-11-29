@@ -160,8 +160,7 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, r, http.StatusConflict, "invalid_state", err.Error())
 	case approval.MapError(w, r, err): // submit/cancel memanggil mesin approval
 	default:
-		h.log.Error("pr_error", "error", err, "request_id", w.Header().Get("X-Request-ID"))
-		httpx.Error(w, r, http.StatusInternalServerError, "internal_error", "terjadi kesalahan pada server")
+		httpx.Internal(w, r, h.log, "pr_error", err)
 	}
 }
 

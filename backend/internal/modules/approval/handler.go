@@ -130,8 +130,7 @@ func (h *Handler) respond(w http.ResponseWriter, r *http.Request, status int, v 
 
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if !MapError(w, r, err) {
-		h.log.Error("approval_error", "error", err, "request_id", w.Header().Get("X-Request-ID"))
-		httpx.Error(w, r, http.StatusInternalServerError, "internal_error", "terjadi kesalahan pada server")
+		httpx.Internal(w, r, h.log, "approval_error", err)
 	}
 }
 

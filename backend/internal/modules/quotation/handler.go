@@ -151,7 +151,6 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrConflict):
 		httpx.Error(w, r, http.StatusConflict, "conflict", err.Error())
 	default:
-		h.log.Error("quotation_error", "error", err, "request_id", w.Header().Get("X-Request-ID"))
-		httpx.Error(w, r, http.StatusInternalServerError, "internal_error", "terjadi kesalahan pada server")
+		httpx.Internal(w, r, h.log, "quotation_error", err)
 	}
 }

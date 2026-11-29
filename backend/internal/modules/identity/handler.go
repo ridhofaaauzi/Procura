@@ -1,7 +1,6 @@
 package identity
 
 import (
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net"
@@ -75,7 +74,7 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 		FullName         string `json:"full_name"`
 		OrganizationName string `json:"organization_name"`
 	}
-	if !decode(w, r, &in) {
+	if !httpx.Decode(w, r, &in) {
 		return
 	}
 	sess, err := h.svc.Register(r.Context(), RegisterInput{in.Email, in.Password, in.FullName, in.OrganizationName}, meta(r))
@@ -88,7 +87,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		Password       string `json:"password"`
 		OrganizationID string `json:"organization_id"`
 	}
-	if !decode(w, r, &in) {
+	if !httpx.Decode(w, r, &in) {
 		return
 	}
 	sess, err := h.svc.Login(r.Context(), in.Email, in.Password, in.OrganizationID, meta(r))
@@ -99,7 +98,7 @@ func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		RefreshToken string `json:"refresh_token"`
 	}
-	if !decode(w, r, &in) {
+	if !httpx.Decode(w, r, &in) {
 		return
 	}
 	sess, err := h.svc.Refresh(r.Context(), in.RefreshToken, meta(r))
@@ -111,7 +110,7 @@ func (h *Handler) switchOrg(w http.ResponseWriter, r *http.Request) {
 		RefreshToken   string `json:"refresh_token"`
 		OrganizationID string `json:"organization_id"`
 	}
-	if !decode(w, r, &in) {
+	if !httpx.Decode(w, r, &in) {
 		return
 	}
 	sess, err := h.svc.SwitchOrg(r.Context(), in.RefreshToken, in.OrganizationID, meta(r))
@@ -122,7 +121,7 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		RefreshToken string `json:"refresh_token"`
 	}
-	if !decode(w, r, &in) {
+	if !httpx.Decode(w, r, &in) {
 		return
 	}
 	if err := h.svc.Logout(r.Context(), in.RefreshToken); err != nil {
@@ -144,7 +143,7 @@ func (h *Handler) createInvitation(w http.ResponseWriter, r *http.Request) {
 		Email string `json:"email"`
 		Role  string `json:"role"`
 	}
-	if !decode(w, r, &in) {
+	if !httpx.Decode(w, r, &in) {
 		return
 	}
 	if err := h.authz.CanAssignRole(r, p, in.Role); err != nil {
@@ -161,7 +160,7 @@ func (h *Handler) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 		FullName string `json:"full_name"`
 	}
-	if !decode(w, r, &in) {
+	if !httpx.Decode(w, r, &in) {
 		return
 	}
 	ai := AcceptInput{Token: in.Token, Password: in.Password, FullName: in.FullName}
@@ -199,20 +198,10 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		status, code = http.StatusNotFound, "not_found"
 	}
 	if status == http.StatusInternalServerError {
-		h.log.Error("identity_error", "error", err, "request_id", w.Header().Get("X-Request-ID"))
-		httpx.Error(w, r, status, code, "terjadi kesalahan pada server")
+		httpx.Internal(w, r, h.log, "identity_error", err)
 		return
 	}
 	httpx.Error(w, r, status, code, err.Error())
-}
-
-func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
-		httpx.Error(w, r, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
-		return false
-	}
-	return true
 }
 
 func meta(r *http.Request) Meta {

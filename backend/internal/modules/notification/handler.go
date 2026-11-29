@@ -122,8 +122,7 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrInvalidState):
 		httpx.Error(w, r, http.StatusConflict, "invalid_state", err.Error())
 	default:
-		h.log.Error("notification_error", "error", err, "request_id", w.Header().Get("X-Request-ID"))
-		httpx.Error(w, r, http.StatusInternalServerError, "internal_error", "terjadi kesalahan pada server")
+		httpx.Internal(w, r, h.log, "notification_error", err)
 	}
 }
 

@@ -1,7 +1,6 @@
 package access
 
 import (
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -111,7 +110,7 @@ func (h *Handler) setRolePermissions(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Permissions []string `json:"permissions"`
 	}
-	if !decode(w, r, &in) {
+	if !httpx.Decode(w, r, &in) {
 		return
 	}
 	err := h.svc.SetRolePermissions(r.Context(), p, chi.URLParam(r, "roleID"), in.Permissions)
@@ -135,7 +134,7 @@ func (h *Handler) changeRole(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Role string `json:"role"`
 	}
-	if !decode(w, r, &in) {
+	if !httpx.Decode(w, r, &in) {
 		return
 	}
 	h.respondEmpty(w, r, h.svc.ChangeMemberRole(r.Context(), p, chi.URLParam(r, "membershipID"), in.Role))
@@ -146,7 +145,7 @@ func (h *Handler) setOverride(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Effect string `json:"effect"`
 	}
-	if !decode(w, r, &in) {
+	if !httpx.Decode(w, r, &in) {
 		return
 	}
 	h.respondEmpty(w, r, h.svc.SetOverride(r.Context(), p, chi.URLParam(r, "membershipID"), chi.URLParam(r, "permission"), in.Effect))
@@ -182,16 +181,6 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrInvalidInput):
 		httpx.Error(w, r, http.StatusUnprocessableEntity, "invalid_input", err.Error())
 	default:
-		h.log.Error("access_error", "error", err, "request_id", w.Header().Get("X-Request-ID"))
-		httpx.Error(w, r, http.StatusInternalServerError, "internal_error", "terjadi kesalahan pada server")
+		httpx.Internal(w, r, h.log, "access_error", err)
 	}
-}
-
-func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
-		httpx.Error(w, r, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
-		return false
-	}
-	return true
 }
