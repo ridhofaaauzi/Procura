@@ -1,30 +1,19 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, ListSkeleton, PageHeader } from "@/components/common";
-import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { Notification, Page } from "@/lib/types";
+import type { Notification } from "@/lib/types";
+import { useMarkAllRead, useMarkRead, useNotifications } from "./queries";
 
 export function NotificationsPage() {
-  const qc = useQueryClient();
   const navigate = useNavigate();
   const [unreadOnly, setUnreadOnly] = useState(false);
-
-  const list = useInfiniteQuery({
-    queryKey: ["notifications", "list", unreadOnly],
-    initialPageParam: "",
-    queryFn: ({ pageParam }) =>
-      api<Page<Notification>>("/notifications", { query: { unread: unreadOnly || undefined, limit: 20, cursor: pageParam } }),
-    getNextPageParam: (last) => last.next_cursor || undefined,
-  });
+  const list = useNotifications(unreadOnly);
+  const markRead = useMarkRead();
+  const markAll = useMarkAllRead();
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
-  const refresh = () => qc.invalidateQueries({ queryKey: ["notifications"] });
-
-  const markRead = useMutation({ mutationFn: (id: string) => api(`/notifications/${id}/read`, { method: "POST", body: {} }), onSuccess: refresh });
-  const markAll = useMutation({ mutationFn: () => api("/notifications/read-all", { method: "POST", body: {} }), onSuccess: refresh });
 
   async function open(n: Notification) {
     if (!n.read_at) await markRead.mutateAsync(n.id).catch(() => undefined);

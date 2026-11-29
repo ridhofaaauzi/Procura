@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errorMessage } from "@/components/common";
 import { useAuth } from "@/lib/auth";
+import { DEFAULT_LANDING, safeRedirect } from "@/lib/redirect";
 
 function Shell({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
@@ -23,8 +24,7 @@ function Shell({ title, description, children }: { title: string; description: s
 
 function useRedirectTarget(): string {
   const loc = useLocation();
-  const from = (loc.state as { from?: string } | null)?.from;
-  return from && from.startsWith("/") ? from : "/purchase-requests";
+  return safeRedirect((loc.state as { from?: unknown } | null)?.from);
 }
 
 export function LoginPage() {
@@ -89,7 +89,7 @@ export function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (status === "authenticated") return <Navigate to="/purchase-requests" replace />;
+  if (status === "authenticated") return <Navigate to={DEFAULT_LANDING} replace />;
 
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
   const tooShort = f.password.length > 0 && f.password.length < 10;
@@ -100,7 +100,7 @@ export function RegisterPage() {
     setError(null);
     try {
       await register(f);
-      navigate("/purchase-requests", { replace: true });
+      navigate(DEFAULT_LANDING, { replace: true });
     } catch (err) {
       setError(errorMessage(err));
     } finally {

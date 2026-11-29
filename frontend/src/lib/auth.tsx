@@ -18,6 +18,12 @@ interface AuthValue {
 
 const AuthContext = createContext<AuthValue | null>(null);
 
+const PERMISSION_REFRESH_MS = 60_000;
+
+export function sameSet(a: ReadonlySet<string>, b: readonly string[]): boolean {
+  return a.size === b.length && b.every((p) => a.has(p));
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const [status, setStatus] = useState<Status>("loading");
@@ -62,6 +68,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSessionLostHandler(null);
     };
   }, [clear, loadProfile]);
+
+  // Perubahan role/permission oleh admin tidak boleh membuat menu usang sampai logout: muat ulang saat tab
+  // kembali aktif (maksimal sekali per menit). Backend tetap menegakkan hak akses sebenarnya.
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    let last = Date.now();
+    const refresh = async () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < PERMISSION_REFRESH_MS) return;
+      last = Date.now();
+      try {
+        const { permissions: next } = await api<{ permissions: string[] }>("/me/permissions");
+        setPermissions((prev) => (sameSet(prev, next) ? prev : new Set(next)));
+      } catch {
+        // gagal sementara: pakai permission terakhir
+      }
+    };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [status]);
 
   const startSession = useCallback(
     async (s: Session) => {

@@ -656,3 +656,47 @@ func taskStatus(c cycleView, stageIdx int, a testutil.Actor) string {
 	}
 	return "(tidak ada)"
 }
+
+// Filter inbox per PR: tombol approve di UI bergantung pada ada-tidaknya tugas untuk PR tertentu,
+// sehingga tidak boleh bergantung pada halaman pertama inbox.
+func TestInboxFilterByPurchaseRequest(t *testing.T) {
+	w := newWorld(t, "Inbox Filter Org")
+	w.workflow(t, stage("S1", w.m1))
+	w.budget(t, 100000)
+	a, b := w.submitted(t), w.submitted(t)
+
+	ids := func(path string, tok string) (int, []string) {
+		st, m, raw := w.e.Call(t, "GET", path, tok, nil)
+		if st != 200 {
+			return st, nil
+		}
+		var out []string
+		for _, it := range m["items"].([]any) {
+			out = append(out, it.(map[string]any)["purchase_request_id"].(string))
+		}
+		_ = raw
+		return st, out
+	}
+	if _, all := ids("/approvals/inbox", w.m1.Token); len(all) != 2 {
+		t.Fatalf("tanpa filter harus 2 tugas, got %v", all)
+	}
+	if st, only := ids("/approvals/inbox?purchase_request_id="+a, w.m1.Token); st != 200 || len(only) != 1 || only[0] != a {
+		t.Fatalf("filter A: %d %v", st, only)
+	}
+	// PR yang tugasnya bukan milik pemanggil: kosong (bukan 404, tidak membocorkan keberadaan)
+	if st, none := ids("/approvals/inbox?purchase_request_id="+b, w.m2.Token); st != 200 || len(none) != 0 {
+		t.Fatalf("approver lain harus melihat kosong: %d %v", st, none)
+	}
+	// filter dipadukan dengan paginasi (cursor memakai placeholder berikutnya)
+	st, m, _ := w.e.Call(t, "GET", "/approvals/inbox?limit=1", w.m1.Token, nil)
+	cur, _ := m["next_cursor"].(string)
+	if st != 200 || cur == "" {
+		t.Fatalf("limit=1 harus menghasilkan cursor: %d %v", st, m)
+	}
+	if st, rest := ids("/approvals/inbox?limit=1&cursor="+cur+"&purchase_request_id="+a, w.m1.Token); st != 200 || len(rest) > 1 {
+		t.Fatalf("filter+cursor: %d %v", st, rest)
+	}
+	if st, _, _ := w.e.Call(t, "GET", "/approvals/inbox?purchase_request_id=bukan-uuid", w.m1.Token, nil); st != 422 {
+		t.Fatalf("id tidak valid harus 422, got %d", st)
+	}
+}

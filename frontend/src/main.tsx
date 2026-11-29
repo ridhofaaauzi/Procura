@@ -3,8 +3,9 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./App";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AuthProvider } from "@/lib/auth";
-import { ApiError } from "@/lib/api";
+import { shouldRetry } from "@/lib/query";
 import { Toaster } from "@/components/ui/sonner";
 import "./index.css";
 
@@ -12,19 +13,23 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 15_000,
-      // Jangan mengulang error klien (4xx); ulangi sekali untuk gangguan jaringan/server.
-      retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 1,
+      retry: shouldRetry,
       refetchOnWindowFocus: false,
     },
   },
 });
 
-createRoot(document.getElementById("root")!).render(
+const rootEl = document.getElementById("root");
+if (!rootEl) throw new Error("Elemen #root tidak ditemukan di index.html");
+
+createRoot(rootEl).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <AuthProvider>
-          <App />
+          <ErrorBoundary>
+            <App />
+          </ErrorBoundary>
           <Toaster richColors position="top-right" />
         </AuthProvider>
       </BrowserRouter>

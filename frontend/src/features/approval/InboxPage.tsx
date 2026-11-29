@@ -1,19 +1,12 @@
 import { Link } from "react-router-dom";
-import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState, ErrorState, ListSkeleton, PageHeader } from "@/components/common";
-import { api } from "@/lib/api";
 import { formatDateTime, formatRupiah } from "@/lib/format";
-import type { InboxItem, Page } from "@/lib/types";
+import { useInbox } from "./queries";
 
 export function InboxPage() {
-  const inbox = useInfiniteQuery({
-    queryKey: ["approvals", "inbox", "list"],
-    initialPageParam: "",
-    queryFn: ({ pageParam }) => api<Page<InboxItem>>("/approvals/inbox", { query: { limit: 20, cursor: pageParam } }),
-    getNextPageParam: (last) => last.next_cursor || undefined,
-  });
+  const inbox = useInbox();
   const rows = inbox.data?.pages.flatMap((p) => p.items) ?? [];
 
   return (

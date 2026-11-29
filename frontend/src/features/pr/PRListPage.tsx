@@ -1,29 +1,51 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState, ErrorState, ListSkeleton, PageHeader, StatusBadge } from "@/components/common";
-import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDate, formatRupiah, PR_STATUS_LABEL } from "@/lib/format";
-import type { Page, PR } from "@/lib/types";
+import { ACCESS, PERM, canAny } from "@/lib/permissions";
+import { useDebouncedValue } from "@/lib/useDebouncedValue";
+import { usePRList } from "./queries";
 
+const ALL = "all";
+const SEARCH_DEBOUNCE_MS = 300;
+
+// Filter disimpan di URL (?status=&q=&mine=) sehingga dapat di-refresh, dibagikan, dan kembali dengan tombol back.
 export function PRListPage() {
   const { can } = useAuth();
-  const [status, setStatus] = useState("");
-  const [q, setQ] = useState("");
-  const [mine, setMine] = useState(!can("pr.read_all"));
+  const [params, setParams] = useSearchParams();
 
-  const list = useInfiniteQuery({
-    queryKey: ["pr", "list", { status, q, mine }],
-    initialPageParam: "",
-    queryFn: ({ pageParam }) =>
-      api<Page<PR>>("/purchase-requests", { query: { status, q, mine: mine || undefined, limit: 20, cursor: pageParam } }),
-    getNextPageParam: (last) => last.next_cursor || undefined,
-  });
+  const status = params.get("status") ?? "";
+  const q = params.get("q") ?? "";
+  // Pemegang pr.read_all awalnya melihat semua PR; selain itu hanya miliknya (backend tetap yang membatasi).
+  const seeAll = can(PERM.PR_READ_ALL);
+  const mine = params.has("mine") ? params.get("mine") === "1" : !seeAll;
+
+  const setParam = (key: string, value: string | null) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value === null || value === "") next.delete(key);
+        else next.set(key, value);
+        return next;
+      },
+      { replace: true },
+    );
+
+  // Kolom pencarian memakai state lokal; URL dan request baru diperbarui setelah jeda mengetik.
+  const [qInput, setQInput] = useState(q);
+  const debouncedQ = useDebouncedValue(qInput, SEARCH_DEBOUNCE_MS);
+  useEffect(() => {
+    if (debouncedQ.trim() !== q) setParam("q", debouncedQ.trim());
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- hanya bereaksi pada nilai yang sudah di-debounce
+  }, [debouncedQ]);
+
+  const list = usePRList({ status, q, mine });
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
 
   return (
@@ -32,7 +54,7 @@ export function PRListPage() {
         title="Purchase Request"
         description="Pengajuan kebutuhan pengadaan beserta status approval-nya."
         actions={
-          can("pr.create") && (
+          canAny(can, ACCESS.prCreate) && (
             <Button asChild>
               <Link to="/purchase-requests/new">
                 <Plus className="size-4" /> Buat PR
@@ -42,23 +64,29 @@ export function PRListPage() {
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Input className="w-64" placeholder="Cari judul atau nomor..." aria-label="Cari" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select
-          aria-label="Filter status"
-          className="h-9 rounded-md border bg-background px-3 text-sm"
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-        >
-          <option value="">Semua status</option>
-          {Object.entries(PR_STATUS_LABEL).map(([v, l]) => (
-            <option key={v} value={v}>
-              {l}
-            </option>
-          ))}
-        </select>
-        {can("pr.read_all") && (
+        <Input
+          className="w-full sm:w-64"
+          placeholder="Cari judul atau nomor..."
+          aria-label="Cari"
+          value={qInput}
+          onChange={(e) => setQInput(e.target.value)}
+        />
+        <Select value={status || ALL} onValueChange={(v) => setParam("status", v === ALL ? null : v)}>
+          <SelectTrigger aria-label="Filter status" className="w-44">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>Semua status</SelectItem>
+            {Object.entries(PR_STATUS_LABEL).map(([v, l]) => (
+              <SelectItem key={v} value={v}>
+                {l}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {seeAll && (
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Hanya PR saya
+            <input type="checkbox" checked={mine} onChange={(e) => setParam("mine", e.target.checked ? "1" : "0")} /> Hanya PR saya
           </label>
         )}
       </div>

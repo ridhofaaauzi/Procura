@@ -51,8 +51,10 @@ async function parseError(res: Response): Promise<ApiError> {
   } catch {
     // body bukan JSON
   }
+  // Pesan backend untuk 4xx sudah dapat ditindaklanjuti; hanya kasus yang tidak membawa pesan berguna yang diganti.
   if (res.status === 429) message = "Terlalu banyak permintaan, coba lagi sebentar.";
-  if (res.status === 503 && code === "timeout") message = "Server sibuk, coba lagi.";
+  if (res.status === 503) message = "Layanan sedang sibuk, coba lagi sebentar.";
+  if (res.status >= 500 && res.status !== 503) message = "Terjadi kesalahan pada server. Coba lagi nanti.";
   return new ApiError(res.status, code, message, requestId);
 }
 
@@ -63,11 +65,11 @@ export function refreshSession(): Promise<boolean> {
   if (!rt) return Promise.resolve(false);
   refreshing = (async () => {
     try {
-      const res = await fetch("/api/v1/auth/refresh", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: rt }),
-      });
+      const res = await request(
+        new URL("/api/v1/auth/refresh", window.location.origin),
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: rt }) },
+        {},
+      );
       if (!res.ok) {
         if (res.status === 401) setSession(null);
         return false;
@@ -88,6 +90,24 @@ export interface RequestOptions {
   body?: unknown;
   query?: Record<string, string | number | boolean | undefined>;
   auth?: boolean;
+  // Pembatalan dari TanStack Query (query key berubah atau komponen dilepas).
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+export const DEFAULT_TIMEOUT_MS = 30_000;
+
+// Satu pintu untuk fetch: menerapkan timeout, menghormati pembatalan pemanggil, dan menyeragamkan kegagalan jaringan.
+async function request(url: URL, init: RequestInit, opts: RequestOptions): Promise<Response> {
+  const timeout = AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+  try {
+    return await fetch(url, { ...init, signal });
+  } catch (err) {
+    if (opts.signal?.aborted) throw err; // dibatalkan pemanggil: biarkan TanStack Query menanganinya
+    if (timeout.aborted) throw new ApiError(0, "timeout", "Server tidak merespons tepat waktu, coba lagi.");
+    throw new ApiError(0, "network", "Tidak dapat terhubung ke server. Periksa koneksi Anda.");
+  }
 }
 
 export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -99,11 +119,15 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
     const headers: Record<string, string> = {};
     if (opts.body !== undefined) headers["Content-Type"] = "application/json";
     if (opts.auth !== false && accessToken) headers.Authorization = `Bearer ${accessToken}`;
-    return fetch(url, {
-      method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"),
-      headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    });
+    return request(
+      url,
+      {
+        method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"),
+        headers,
+        body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      },
+      opts,
+    );
   };
 
   let res = await send();

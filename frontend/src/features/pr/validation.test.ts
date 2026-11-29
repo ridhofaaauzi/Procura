@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyItem, lineTotal, validDecimal, validateItems } from "./PRFormPage";
+import { emptyItem, lineTotal, validDecimal, validateItems } from "./validation";
 import { formatRupiah } from "@/lib/format";
 
 describe("validasi item PR", () => {

@@ -74,7 +74,7 @@ func (h *Handler) inbox(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, ErrInvalidInput)
 		return
 	}
-	page, err := h.svc.Inbox(r.Context(), p, limit, r.URL.Query().Get("cursor"))
+	page, err := h.svc.Inbox(r.Context(), p, limit, r.URL.Query().Get("cursor"), r.URL.Query().Get("purchase_request_id"))
 	h.respond(w, r, http.StatusOK, page, err)
 }
 

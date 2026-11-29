@@ -487,7 +487,7 @@ type InboxPage struct {
 }
 
 // Inbox: tugas approval milik pemanggil yang saat ini dapat dikerjakan (stage aktif, belum diputuskan).
-func (s *Service) Inbox(ctx context.Context, p auth.Principal, limit int, cursor string) (*InboxPage, error) {
+func (s *Service) Inbox(ctx context.Context, p auth.Principal, limit int, cursor, prID string) (*InboxPage, error) {
 	limit = dbx.ClampLimit(limit)
 	q := `SELECT pr.id, pr.number, rv.title, d.name, ru.full_name,
 			COALESCE((SELECT SUM(ROUND(i.quantity*i.unit_price,2)) FROM pr_items i WHERE i.revision_id=rv.id),0)::text,
@@ -502,14 +502,21 @@ func (s *Service) Inbox(ctx context.Context, p auth.Principal, limit int, cursor
 		JOIN users ru ON ru.id=rm.user_id
 		WHERE t.organization_id=$1 AND t.membership_id=$2 AND t.status='pending'`
 	args := []any{p.OrgID, p.MembershipID}
+	if prID != "" {
+		if !dbx.IsUUID(prID) {
+			return nil, ErrInvalidInput
+		}
+		args = append(args, prID)
+		q += ` AND pr.id=$` + strconv.Itoa(len(args))
+	}
 	if cursor != "" {
 		parts, ok := dbx.DecodeCursor(cursor, 2)
 		ts, err := time.Parse(time.RFC3339Nano, firstOr(parts, ""))
 		if !ok || err != nil || !dbx.IsUUID(parts[1]) {
 			return nil, ErrInvalidInput
 		}
-		q += ` AND (c.started_at, t.id) < ($3, $4::uuid)`
 		args = append(args, ts, parts[1])
+		q += ` AND (c.started_at, t.id) < ($` + strconv.Itoa(len(args)-1) + `, $` + strconv.Itoa(len(args)) + `::uuid)`
 	}
 	q += ` ORDER BY c.started_at DESC, t.id DESC LIMIT ` + strconv.Itoa(limit+1)
 	rows, err := s.db.Query(ctx, q, args...)

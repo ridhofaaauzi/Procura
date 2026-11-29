@@ -78,6 +78,37 @@ describe("api client", () => {
     await expect(api("/x", { auth: false })).rejects.toMatchObject({ status: 429 });
   });
 
+  it("kegagalan jaringan menjadi ApiError status 0 tanpa detail internal", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    await expect(api("/x", { auth: false })).rejects.toMatchObject({ status: 0, code: "network" });
+  });
+
+  it("timeout membatalkan request dan dilaporkan sebagai timeout", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_u: unknown, init: RequestInit) => new Promise((_res, rej) => init.signal?.addEventListener("abort", () => rej(new DOMException("x", "TimeoutError"))))),
+    );
+    await expect(api("/x", { auth: false, timeoutMs: 20 })).rejects.toMatchObject({ status: 0, code: "timeout" });
+  });
+
+  it("pembatalan oleh pemanggil diteruskan apa adanya (bukan ApiError)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_u: unknown, init: RequestInit) => new Promise((_res, rej) => init.signal?.addEventListener("abort", () => rej(new DOMException("x", "AbortError"))))),
+    );
+    const ctl = new AbortController();
+    const p = api("/x", { auth: false, signal: ctl.signal });
+    ctl.abort();
+    await expect(p).rejects.not.toBeInstanceOf(ApiError);
+  });
+
+  it("5xx memakai pesan generik, 4xx memakai pesan backend", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json(500, { error: { code: "internal_error", message: "pq: relation x does not exist" } })));
+    await expect(api("/x", { auth: false })).rejects.toMatchObject({ status: 500, message: "Terjadi kesalahan pada server. Coba lagi nanti." });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json(409, { error: { code: "invalid_state", message: "status tidak mengizinkan" } })));
+    await expect(api("/x", { auth: false })).rejects.toMatchObject({ status: 409, message: "status tidak mengizinkan" });
+  });
+
   it("login dengan kredensial salah (401) tidak memicu refresh", async () => {
     const f = vi.fn().mockResolvedValue(json(401, { error: { code: "unauthenticated", message: "email atau password salah" } }));
     vi.stubGlobal("fetch", f);

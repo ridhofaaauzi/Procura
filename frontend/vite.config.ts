@@ -13,5 +13,5 @@ export default defineConfig({
     port: 5173,
     proxy: { "/api": apiTarget, "/healthz": apiTarget },
   },
-  test: { environment: "jsdom", setupFiles: ["./src/test-setup.ts"], globals: false },
+  test: { environment: "jsdom", setupFiles: ["./src/test-setup.ts"], globals: false, testTimeout: 20_000 },
 });

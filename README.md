@@ -96,7 +96,7 @@ Aturan akses: PR hanya dibuat atas departemen aktif yang pemohonnya anggotanya; 
 | GET | `/workflows` | `workflow.manage` |
 | PUT | `/workflows/default`, `/workflows/departments/{departmentID}` | `workflow.manage` (body: `{"stages":[{"name","approvers":[{"type":"membership","membership_id"} \| {"type":"department_manager"}]}]}`) |
 | DELETE | `/workflows/departments/{departmentID}` | `workflow.manage` |
-| GET | `/approvals/inbox` | `pr.approve` |
+| GET | `/approvals/inbox` (`purchase_request_id` opsional untuk menyaring tugas pada satu PR, `limit`, `cursor`) | `pr.approve` |
 | POST | `/purchase-requests/{id}/approve`, `/reject` | `pr.approve` (body opsional `{"comment"}`; reject wajib `{"reason"}`) |
 | GET | `/purchase-requests/{id}/approvals` | akses baca PR (riwayat seluruh approval cycle) |
 | POST | `/purchase-requests/{id}/revise` | `pr.create` (pemohon; hanya dari `rejected`) |
@@ -157,6 +157,10 @@ React + TypeScript + Vite, Tailwind CSS v4 + shadcn/ui, React Router, TanStack Q
 - Sesi: access token di memori, refresh token di `sessionStorage` (per tab); 401 memicu refresh otomatis satu kali (permintaan paralel berbagi satu refresh).
 - Dev: `npm run dev` (proxy `/api` ke `localhost:8080`; ubah dengan `API_PROXY=http://localhost:PORT`). `npm test`, `npm run typecheck`, `npm run build`.
 - Produksi: nginx menyajikan SPA (fallback `index.html`) dan meneruskan `/api/` ke host `api:8080`.
+- Struktur: `src/features/<domain>/` (halaman, `keys.ts` key factory, `queries.ts` hook TanStack Query, komponen), `src/lib/` (API client, auth, permission, navigasi), `src/components/` (UI bersama + shadcn). Menu dan rute memakai satu tabel permission (`lib/permissions.ts`, `lib/navigation.ts`); halaman dimuat lazy per rute; filter daftar PR disimpan di URL dengan debounce pencarian.
+- Ketahanan: error boundary per halaman, tampilan 403/404/gangguan server, timeout 30 detik dan pembatalan request (AbortSignal) pada setiap query, retry hanya untuk jaringan/5xx, tujuan redirect login divalidasi (anti open redirect), permission dimuat ulang saat tab aktif kembali, navigasi mobile lewat menu geser.
+- Kualitas: `npm run lint` (ESLint 9 + typescript-eslint, react-hooks, jsx-a11y; komponen `ui/` hasil shadcn dikecualikan), `npm run typecheck`, `npm test` (56 tes: klien API, sesi/logout/cache, routing dan permission, dialog aksi, filter URL), semuanya di CI. ESLint ditahan di v9 karena `eslint-plugin-jsx-a11y` belum mendukung v10.
+- `npx shadcn add ...` menambahkan paket `cn` dan impor `from "cn"`; setelah menambah komponen, ganti ke `@/lib/utils` dan jalankan `npm uninstall cn` agar hanya ada satu implementasi.
 - Belum: Vendor, Quotation, PO, Budget, Administrasi, dan dashboard.
 
 ## Status

@@ -43,12 +43,25 @@ export function errorMessage(err: unknown): string {
   return "Terjadi kesalahan. Periksa koneksi Anda lalu coba lagi.";
 }
 
+// Judul mengikuti jenis kegagalan agar pengguna tahu apakah perlu mencoba lagi (jaringan/5xx),
+// meminta akses (403), atau data memang tidak ada/sudah tidak dapat diakses (404).
+export function errorTitle(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.status === 403) return "Anda tidak memiliki akses";
+  if (error.status === 404) return "Data tidak ditemukan";
+  if (error.status === 0 || error.status >= 500) return "Gagal memuat data";
+  return null;
+}
+
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  const title = errorTitle(error);
+  const retryable = !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
   return (
     <div role="alert" className="flex flex-col items-center gap-3 rounded-lg border border-dashed p-10 text-center">
       <AlertCircle className="size-8 text-destructive" />
-      <p className="text-sm">{errorMessage(error)}</p>
-      {onRetry && (
+      {title && <p className="font-medium">{title}</p>}
+      {errorMessage(error).toLowerCase() !== title?.toLowerCase() && <p className="text-sm">{errorMessage(error)}</p>}
+      {onRetry && retryable && (
         <Button variant="outline" size="sm" onClick={onRetry}>
           Coba lagi
         </Button>
