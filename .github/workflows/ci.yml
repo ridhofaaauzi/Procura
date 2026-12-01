@@ -80,6 +80,59 @@ jobs:
           if psql -h localhost -U procura_app -d procura -c "UPDATE audit_logs SET action='x'"; then echo "UPDATE audit_logs seharusnya ditolak"; exit 1; fi
           psql -h localhost -U procura_app -d procura -c "SELECT count(*) FROM users"
 
+  # Prosedur backup/restore harus terus terbukti bekerja: backup, pulihkan ke DB sementara, bandingkan, dan pastikan
+  # dump yang rusak ditolak (NFR-11).
+  backup-restore:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: procura
+          POSTGRES_PASSWORD: procura_dev
+          POSTGRES_DB: procura
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U procura" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: procura
+      PGPASSWORD: procura_dev
+      PGDATABASE: procura
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+      - name: Klien PostgreSQL 16 (sesuai versi server)
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client-16
+      - name: Migrasi
+        run: go run ./cmd/migrate up
+        env:
+          DATABASE_URL: postgres://procura:procura_dev@localhost:5432/procura?sslmode=disable
+      - name: Backup
+        run: sh ../deploy/backup/backup.sh
+        env:
+          BACKUP_DIR: ${{ runner.temp }}/backups
+      - name: Pulihkan ke DB sementara dan verifikasi
+        run: sh ../deploy/backup/verify-restore.sh
+        env:
+          BACKUP_DIR: ${{ runner.temp }}/backups
+          STRICT_COUNTS: "1"
+      - name: Dump rusak harus ditolak
+        env:
+          BACKUP_DIR: ${{ runner.temp }}/backups
+        run: |
+          f="$(ls "$BACKUP_DIR"/*.dump | head -n 1)"
+          printf x >> "$f"
+          if sh ../deploy/backup/restore.sh "$f" ci_corrupt; then echo "dump rusak seharusnya ditolak"; exit 1; fi
+          test "$(psql -At -d postgres -c "SELECT count(*) FROM pg_database WHERE datname='ci_corrupt'")" = "0"
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
