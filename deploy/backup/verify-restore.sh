@@ -40,7 +40,12 @@ check() { # check <deskripsi> <kondisi sql yang harus bernilai true>
 
 check "riwayat migration ada" "EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied)"
 check "trigger audit_logs append-only ada" "EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='audit_logs_no_change' AND NOT tgisinternal)"
-check "constraint budget tidak boleh overspent ada" "EXISTS (SELECT 1 FROM pg_constraint WHERE conname='budgets_not_overspent')"
+# Pagar budget hanya diperiksa bila skema yang di-backup sudah memiliki tabel budgets (backup dari versi migration lama tetap sah).
+if [ "$(psql -X -At -d "$tmp" -c "SELECT to_regclass('public.budgets') IS NOT NULL")" = "t" ]; then
+  check "constraint budget tidak boleh overspent ada" "EXISTS (SELECT 1 FROM pg_constraint WHERE conname='budgets_not_overspent')"
+else
+  echo "[verify] info  skema belum memiliki tabel budgets (migration lama); pemeriksaan budget dilewati"
+fi
 
 # Tes perilaku: UPDATE pada audit_logs harus ditolak oleh trigger (hanya jika ada barisnya).
 if [ "$(psql -X -At -d "$tmp" -c 'SELECT count(*) FROM audit_logs')" -gt 0 ]; then

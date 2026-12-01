@@ -32,10 +32,13 @@ export function PRDetailPage() {
           <PRSummary pr={d} />
           <ItemsTable revision={d.revision} />
           <ApprovalCycles prId={d.id} />
-          {canAny(can, ACCESS.quotationRead) && ["in_approval", "approved"].includes(d.status) && <QuotationsSection pr={d} />}
-          {canAny(can, ACCESS.poRead) && d.status === "approved" && <PRPurchaseOrdersSection pr={d} />}
         </div>
         <Timeline prId={d.id} />
+      </div>
+      {/* Tabel quotation dan PO lebar (banyak kolom + aksi): ditempatkan selebar halaman agar kolom Status dan aksi tidak terpotong. */}
+      <div className="mt-6 space-y-6">
+        {canAny(can, ACCESS.quotationRead) && ["in_approval", "approved"].includes(d.status) && <QuotationsSection pr={d} />}
+        {canAny(can, ACCESS.poRead) && d.status === "approved" && <PRPurchaseOrdersSection pr={d} />}
       </div>
     </div>
   );
