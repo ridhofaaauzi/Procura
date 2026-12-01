@@ -17,6 +17,7 @@ import (
 	"github.com/procura/procura/backend/internal/modules/approval"
 	"github.com/procura/procura/backend/internal/modules/audit"
 	"github.com/procura/procura/backend/internal/modules/budget"
+	"github.com/procura/procura/backend/internal/modules/dashboard"
 	"github.com/procura/procura/backend/internal/modules/department"
 	"github.com/procura/procura/backend/internal/modules/identity"
 	"github.com/procura/procura/backend/internal/modules/notification"
@@ -79,6 +80,7 @@ func run() error {
 	prHandler := pr.NewHandler(pr.NewService(pool, accessSvc, approvalSvc), log)
 	quotationHandler := quotation.NewHandler(quotation.NewService(pool), log)
 	poHandler := po.NewHandler(po.NewService(pool, budgetSvc, notificationSvc), log)
+	dashboardHandler := dashboard.NewHandler(dashboard.NewService(pool, accessSvc), log)
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
@@ -98,6 +100,7 @@ func run() error {
 				quotationHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
 				poHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
 				notificationHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
+				dashboardHandler.Mount(r, identityHandler.Authn)
 			}),
 		// Batas koneksi: cegah slowloris dan koneksi menggantung; WriteTimeout > RequestTimeout agar respons error sempat terkirim.
 		ReadHeaderTimeout: 5 * time.Second,

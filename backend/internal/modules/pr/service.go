@@ -22,6 +22,8 @@ var (
 	ErrForbidden    = errors.New("hanya pemohon yang dapat mengubah PR ini")
 	ErrInvalidInput = errors.New("input tidak valid")
 	ErrInvalidState = errors.New("status PR tidak mengizinkan aksi ini")
+	// ErrHasIssuedPO: PR approved dengan PO terbit tidak dapat dibatalkan (TBD-04); batalkan PO terbit terlebih dahulu.
+	ErrHasIssuedPO = errors.New("PR memiliki PO yang sudah terbit; batalkan PO tersebut terlebih dahulu")
 )
 
 const (

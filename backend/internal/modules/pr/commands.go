@@ -317,7 +317,46 @@ func (s *Service) Approvals(ctx context.Context, p auth.Principal, id string) ([
 	return s.approvals.History(ctx, p.OrgID, id)
 }
 
-// Cancel boleh dari draft, in_approval, dan rejected. Pembatalan setelah approved belum diputuskan (TBD-04).
+// cancelDraftPOs membatalkan PO draft milik PR dan menolak (ErrHasIssuedPO) bila ada PO terbit. Mengembalikan jumlah PO draft yang dibatalkan.
+func (s *Service) cancelDraftPOs(ctx context.Context, tx pgx.Tx, p auth.Principal, prID string) (int, error) {
+	rows, err := tx.Query(ctx, `SELECT id, status FROM purchase_orders WHERE organization_id=$1 AND purchase_request_id=$2 ORDER BY id FOR UPDATE`, p.OrgID, prID)
+	if err != nil {
+		return 0, err
+	}
+	var drafts []string
+	for rows.Next() {
+		var id, st string
+		if err := rows.Scan(&id, &st); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		switch st {
+		case "issued":
+			rows.Close()
+			return 0, ErrHasIssuedPO
+		case "draft":
+			drafts = append(drafts, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	for _, id := range drafts {
+		if _, err := tx.Exec(ctx, `UPDATE purchase_orders SET status='cancelled', cancel_reason='PR dibatalkan oleh pemohon', cancelled_at=now(), cancelled_by=$2, updated_at=now()
+			WHERE id=$1`, id, p.MembershipID); err != nil {
+			return 0, err
+		}
+		if err := audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, ActorUserID: p.UserID, ActorMembershipID: p.MembershipID,
+			Action: "po.cancel", EntityType: "purchase_order", EntityID: id,
+			Metadata: map[string]any{"from_status": "draft", "reason": "PR dibatalkan oleh pemohon", "purchase_request_id": prID, "via": "pr_cancel"}}); err != nil {
+			return 0, err
+		}
+	}
+	return len(drafts), nil
+}
+
+// Cancel boleh dari draft, in_approval, rejected, dan approved (selama belum ada PO terbit; TBD-04, diputuskan 1 Des 2026).
 func (s *Service) Cancel(ctx context.Context, p auth.Principal, id, reason string) (*Detail, error) {
 	reason = strings.TrimSpace(reason)
 	if utf8.RuneCountInString(reason) > 1000 {
@@ -332,7 +371,7 @@ func (s *Service) Cancel(ctx context.Context, p auth.Principal, id, reason strin
 	if err != nil {
 		return nil, err
 	}
-	if l.status != StatusDraft && l.status != StatusInApproval && l.status != StatusRejected {
+	if l.status != StatusDraft && l.status != StatusInApproval && l.status != StatusRejected && l.status != StatusApproved {
 		return nil, ErrInvalidState
 	}
 	if l.status == StatusInApproval {
@@ -340,10 +379,22 @@ func (s *Service) Cancel(ctx context.Context, p auth.Principal, id, reason strin
 			return nil, err
 		}
 	}
+	meta := map[string]any{"from_status": l.status}
+	if l.status == StatusApproved {
+		// TBD-04: boleh selama belum ada PO terbit; PO draft ikut batal dan reservation dilepas penuh (TBD-03).
+		// Urutan kunci sama dengan modul PO: baris PR (sudah terkunci) -> PO -> budget.
+		n, err := s.cancelDraftPOs(ctx, tx, p, id)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.approvals.ReleaseApprovedPR(ctx, tx, p, id, l.revisionID, n); err != nil {
+			return nil, err
+		}
+		meta["cancelled_draft_pos"] = n
+	}
 	if _, err := tx.Exec(ctx, `UPDATE purchase_requests SET status='cancelled', updated_at=now() WHERE id=$1`, id); err != nil {
 		return nil, err
 	}
-	meta := map[string]any{"from_status": l.status}
 	if reason != "" {
 		meta["reason"] = reason
 	}

@@ -314,14 +314,15 @@ func TestIssueConsumesReservation(t *testing.T) {
 	if st != 200 || m["number"] != fmt.Sprintf("PO-%d-00003", year) {
 		t.Fatalf("issue po3: %d %s", st, raw)
 	}
-	if r, u, a := w.budget(t); r != "30.00" || u != "1970.00" || a != "8000.00" {
+	// seluruh kuantitas PR kini tercakup PO terbit: sisa reservation 30.00 dilepas otomatis (TBD-03)
+	if r, u, a := w.budget(t); r != "0.00" || u != "1970.00" || a != "8030.00" {
 		t.Fatalf("akhir: reserved=%s used=%s available=%s", r, u, a)
 	}
 	w.reconcile(t)
 
 	_, _, raw = w.e.Call(t, "GET", "/budgets/"+w.budgetID+"/transactions", w.owner.Token, nil)
-	if strings.Count(string(raw), `"type":"consume"`) != 3 {
-		t.Fatalf("ledger consume: %s", raw)
+	if strings.Count(string(raw), `"type":"consume"`) != 3 || strings.Count(string(raw), `"type":"release"`) != 1 {
+		t.Fatalf("ledger harus 3 consume dan 1 release: %s", raw)
 	}
 }
 

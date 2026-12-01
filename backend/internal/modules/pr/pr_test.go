@@ -310,14 +310,15 @@ func TestCancel(t *testing.T) {
 		t.Fatalf("alasan harus tercatat di audit: %s", raw)
 	}
 
-	// status approved belum bisa dibatalkan (TBD-04); disimulasikan lewat SQL (alur approval diuji di paket approval)
+	// approved boleh dibatalkan selama belum ada PO terbit (TBD-04, 1 Des 2026); disimulasikan lewat SQL tanpa reservation
+	// (pelepasan reservation dan PO diuji di paket po)
 	a := w.draft(t, w.req, true)
 	w.e.Call(t, "POST", "/purchase-requests/"+a+"/submit", w.req.Token, nil)
 	if _, err := w.e.Pool.Exec(context.Background(), `UPDATE purchase_requests SET status='approved' WHERE id=$1`, a); err != nil {
 		t.Fatal(err)
 	}
-	if st, _, _ := w.e.Call(t, "POST", "/purchase-requests/"+a+"/cancel", w.req.Token, nil); st != 409 {
-		t.Fatalf("cancel approved want 409, got %d", st)
+	if st, m, raw := w.e.Call(t, "POST", "/purchase-requests/"+a+"/cancel", w.req.Token, nil); st != 200 || m["status"] != "cancelled" {
+		t.Fatalf("cancel approved want 200 cancelled, got %d %s", st, raw)
 	}
 	// rejected boleh dibatalkan
 	r := w.draft(t, w.req, true)

@@ -156,6 +156,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, r, http.StatusUnprocessableEntity, "invalid_input", err.Error())
 	case errors.Is(err, ErrInvalidState):
 		httpx.Error(w, r, http.StatusConflict, "invalid_state", err.Error())
+	case errors.Is(err, ErrHasIssuedPO):
+		httpx.Error(w, r, http.StatusConflict, "po_issued", err.Error())
 	case approval.MapError(w, r, err): // submit/cancel memanggil mesin approval
 	default:
 		httpx.Internal(w, r, h.log, "pr_error", err)

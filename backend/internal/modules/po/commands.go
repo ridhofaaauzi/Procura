@@ -235,7 +235,14 @@ func (s *Service) Issue(ctx context.Context, p auth.Principal, id string) (*Deta
 		id, number, p.MembershipID); err != nil {
 		return nil, err
 	}
-	if err := record(ctx, tx, p, "po.issue", id, map[string]any{"number": number, "total_amount": total, "purchase_request_id": l.prID}); err != nil {
+	// TBD-03: begitu seluruh kuantitas PR tercakup PO terbit, sisa reservation (estimasi dikurangi nilai PO) tidak dapat
+	// dipakai siapa pun lagi, jadi dilepas otomatis ke budget tersedia (tercatat di ledger sebagai "release").
+	released, err := s.releaseIfFullyOrdered(ctx, tx, p, l)
+	if err != nil {
+		return nil, err
+	}
+	if err := record(ctx, tx, p, "po.issue", id, map[string]any{"number": number, "total_amount": total, "purchase_request_id": l.prID,
+		"reservation_released": released}); err != nil {
 		return nil, err
 	}
 	if err := s.notifyRequester(ctx, tx, p, l, id, "po.issued", "PO diterbitkan: "+number,
@@ -248,6 +255,31 @@ func (s *Service) Issue(ctx context.Context, p auth.Principal, id string) (*Deta
 		return nil, err
 	}
 	return s.Get(ctx, p.OrgID, id)
+}
+
+// releaseIfFullyOrdered melepas sisa reservation PR bila setiap item PR sudah tercakup seluruhnya oleh PO berstatus issued.
+// Dipanggil setelah PO ini berstatus issued di transaksi yang sama. Idempoten; mengembalikan true bila pelepasan dijalankan.
+func (s *Service) releaseIfFullyOrdered(ctx context.Context, tx pgx.Tx, p auth.Principal, l *locked) (bool, error) {
+	var covered bool
+	if err := tx.QueryRow(ctx, `SELECT NOT EXISTS (
+			SELECT 1 FROM pr_items i
+			WHERE i.organization_id=$1 AND i.revision_id=$2
+			  AND i.quantity > COALESCE((SELECT SUM(pi.quantity) FROM po_items pi
+					JOIN purchase_orders o ON o.organization_id=pi.organization_id AND o.id=pi.purchase_order_id
+					WHERE o.status='issued' AND pi.pr_item_id=i.id AND pi.organization_id=$1), 0))`,
+		p.OrgID, l.revisionID).Scan(&covered); err != nil {
+		return false, err
+	}
+	if !covered {
+		return false, nil
+	}
+	if err := s.budget.ReleaseAll(ctx, tx, p, refPR, l.revisionID); err != nil {
+		if errors.Is(err, budget.ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 // Cancel membatalkan PO draft atau issued; PO issued mengembalikan budget yang dikonsumsinya (used -> reserved).

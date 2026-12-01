@@ -24,6 +24,7 @@ import (
 	"github.com/procura/procura/backend/internal/modules/approval"
 	"github.com/procura/procura/backend/internal/modules/audit"
 	"github.com/procura/procura/backend/internal/modules/budget"
+	"github.com/procura/procura/backend/internal/modules/dashboard"
 	"github.com/procura/procura/backend/internal/modules/department"
 	"github.com/procura/procura/backend/internal/modules/identity"
 	"github.com/procura/procura/backend/internal/modules/notification"
@@ -79,6 +80,7 @@ func New(t *testing.T, migrationsDir string) *Env {
 	ph := pr.NewHandler(pr.NewService(pool, accessSvc, approvalSvc), log)
 	qh := quotation.NewHandler(quotation.NewService(pool), log)
 	poh := po.NewHandler(po.NewService(pool, budgetSvc, notificationSvc), log)
+	dbh := dashboard.NewHandler(dashboard.NewService(pool, accessSvc), log)
 	auh := audit.NewHandler(audit.NewService(pool), log)
 	srv := httptest.NewServer(server.NewRouter(log, pool, ih.Mount,
 		func(r chi.Router) { ah.Mount(r, ih.Authn) },
@@ -90,7 +92,8 @@ func New(t *testing.T, migrationsDir string) *Env {
 		func(r chi.Router) { auph.Mount(r, ih.Authn, ah.Require) },
 		func(r chi.Router) { qh.Mount(r, ih.Authn, ah.Require) },
 		func(r chi.Router) { poh.Mount(r, ih.Authn, ah.Require) },
-		func(r chi.Router) { nh.Mount(r, ih.Authn, ah.Require) }))
+		func(r chi.Router) { nh.Mount(r, ih.Authn, ah.Require) },
+		func(r chi.Router) { dbh.Mount(r, ih.Authn) }))
 	t.Cleanup(srv.Close)
 	return &Env{srv: srv, Pool: pool}
 }

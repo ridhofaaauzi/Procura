@@ -275,8 +275,9 @@ RejectedPR ditolak; requester dapat melakukan revisi dan mengajukan ulang.
 Revised / ResubmittedPR telah diperbarui dan masuk approval cycle baru.
 Daftar status di atas merupakan status konseptual. Keputusan 28 Nov 2026 (TBD-11): status PR final adalah Draft,
 In Approval, Approved, Rejected, dan Cancelled. Submitted dan Revised/Resubmitted bukan status tersendiri; pengajuan
-ulang membentuk revision dan approval cycle baru yang kembali ke In Approval. Transisi lengkap dan aturan pembatalan
-(TBD-03, TBD-04) ditetapkan pada workflow specification.
+ulang membentuk revision dan approval cycle baru yang kembali ke In Approval. Aturan pembatalan dan pelepasan
+reservation ditetapkan pada 1 Des 2026 (TBD-03, TBD-04; lihat bagian 12.2): PR Approved dapat dibatalkan selama belum ada
+PO terbit.
 ## 6.2 Approval Policy
 - Sequential: approver diproses berurutan. Tahap selanjutnya tidak aktif sebelum tahap sebelumnya
 selesai sesuai aturan.
@@ -484,19 +485,28 @@ TBD-01 [DIPUTUSKAN 28 Nov 2026] Apa aturan precedence antara custom grant dan cu
 TBD-02 [DIPUTUSKAN 28 Nov 2026] Apakah budget department selalu menjadi sumber utama atau dapat fallback ke
 organization-wide budget? Keputusan: budget departemen saja, tanpa fallback; reservation ditolak jika budget departemen tidak ada atau tidak cukup.
 ## Budget
-TBD-03Bagaimana reservation dilepas ketika PR dibatalkan, direvisi setelah approved,
-atau PO dibatalkan?
+TBD-03 [DIPUTUSKAN 1 Des 2026] Bagaimana reservation dilepas ketika PR dibatalkan, direvisi setelah approved,
+atau PO dibatalkan? Keputusan: (a) PR dibatalkan: seluruh reservation yang tersisa dilepas; (b) PO terbit dibatalkan:
+nilainya kembali dari "terpakai" ke reservation PR dan kuantitasnya kembali tersedia; (c) sisa reservation (estimasi PR
+dikurangi nilai PO terbit) dilepas OTOMATIS begitu seluruh kuantitas item PR sudah tercakup PO terbit, dan tercatat di
+ledger; (d) PR approved tidak direvisi (revisi hanya dari status Rejected).
 Budget lifecycle
-TBD-04Apakah PR dapat dibatalkan setelah approval selesai atau setelah PO dibuat?PR lifecycle
-TBD-05Berapa jumlah quotation minimum dan kapan quotation wajib?Vendor/Quotation
-TBD-06Apakah satu PO boleh menggabungkan item dari beberapa PR?PO
-TBD-07Bagaimana penanganan perubahan harga/kuantitas PO terhadap PR yang
-disetujui?
+TBD-04 [DIPUTUSKAN 1 Des 2026] Apakah PR dapat dibatalkan setelah approval selesai atau setelah PO dibuat? Keputusan:
+PR Approved boleh dibatalkan selama belum ada PO terbit; PO draft ikut dibatalkan dan reservation dilepas penuh. Jika sudah
+ada PO terbit, PO tersebut harus dibatalkan lebih dulu oleh pemegang po.manage. PR lifecycle
+TBD-05 [DIPUTUSKAN 1 Des 2026] Berapa jumlah quotation minimum dan kapan quotation wajib? Keputusan: quotation tetap
+opsional pada MVP (tanpa jumlah minimum); dapat diperketat kemudian (ambang per organisasi) tanpa mengubah skema. Vendor/Quotation
+TBD-06 [DIPUTUSKAN 1 Des 2026] Apakah satu PO boleh menggabungkan item dari beberapa PR? Keputusan: tidak. Satu PO = satu
+vendor dan item dari satu PR; satu PR dapat menghasilkan banyak PO (kuantitas kumulatif dijaga). PO
+TBD-07 [DIPUTUSKAN 1 Des 2026] Bagaimana penanganan perubahan harga/kuantitas PO terhadap PR yang disetujui? Keputusan:
+kuantitas kumulatif PO aktif per item tidak boleh melebihi kuantitas PR; harga PO bebas per item selama total PO aktif tidak
+melebihi reservation PR (tanpa toleransi persentase per item); PO terbit tidak dapat diubah, koreksi dengan membatalkan lalu
+membuat PO baru. PO
 ## PO
 TBD-08 [DIPUTUSKAN 28 Nov 2026] Apa aturan penomoran PR dan PO per organisasi/tahun? Keputusan: format PR-2026-00001 dan PO-2026-00001, urutan per organisasi per tahun, dengan counter ber-row-lock agar aman dari request bersamaan. Document numbering
 TBD-09Apa batas ukuran file, tipe attachment, dan retensi dokumen?Attachment
 TBD-10Apa target SLA performa, availability, RPO, dan RTO?Operations
-TBD-11 [SEBAGIAN DIPUTUSKAN 28 Nov 2026] Apa status lengkap untuk PR, PO, invitation, dan vendor? Keputusan PR: Draft, In Approval, Approved, Rejected, Cancelled; pengajuan ulang membuat revision/approval cycle baru yang kembali ke In Approval (bukan status sendiri). Status PO dan vendor masih TBD. Workflow
+TBD-11 [DIPUTUSKAN 28 Nov dan 1 Des 2026] Apa status lengkap untuk PR, PO, invitation, dan vendor? Keputusan PR: Draft, In Approval, Approved, Rejected, Cancelled; pengajuan ulang membuat revision/approval cycle baru yang kembali ke In Approval (bukan status sendiri). PO: Draft, Issued, Cancelled. Vendor: Active, Inactive, Blocked. Invitation: Pending, Accepted, Revoked, Expired. Workflow
 TBD-12Apakah laporan/export termasuk MVP dan format apa yang dibutuhkan?Reporting
 Open questions di atas tidak menghalangi penyusunan fondasi dan modul yang sudah memiliki keputusan final, tetapi perlu
 ditutup sebelum fitur terkait dinyatakan production-ready.
