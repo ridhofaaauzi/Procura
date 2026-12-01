@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { useAuth } from "@/lib/auth";
-import { NAV_ITEMS } from "@/lib/navigation";
+import { NAV_ITEMS, groupNav } from "@/lib/navigation";
 import { canAny } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useUnreadCount } from "@/features/notification/queries";
@@ -21,7 +21,7 @@ function SidebarContent({ onNavigate }: NavProps) {
   const org = me?.memberships.find((m) => m.organization_id === me.active_organization_id);
 
   const unreadCount = useUnreadCount().data ?? 0;
-  const nav = NAV_ITEMS.filter((n) => canAny(can, n.access));
+  const groups = groupNav(NAV_ITEMS.filter((n) => canAny(can, n.access)));
 
   return (
     <div className="flex h-full flex-col">
@@ -31,24 +31,29 @@ function SidebarContent({ onNavigate }: NavProps) {
           {org?.organization_name}
         </div>
       </div>
-      <nav className="flex-1 space-y-1 p-2" aria-label="Navigasi utama">
-        {nav.map(({ to, label, icon: Icon }) => (
-          <NavLink
-            key={to}
-            to={to}
-            onClick={onNavigate}
-            className={({ isActive }) =>
-              cn("flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-muted", isActive && "bg-muted font-medium")
-            }
-          >
-            <Icon className="size-4" />
-            <span className="flex-1">{label}</span>
-            {to === "/notifications" && unreadCount > 0 && (
-              <span className="rounded-full bg-primary px-2 text-xs text-primary-foreground" aria-label={`${unreadCount} belum dibaca`}>
-                {unreadCount}
-              </span>
-            )}
-          </NavLink>
+      <nav className="flex-1 space-y-4 overflow-y-auto p-2" aria-label="Navigasi utama">
+        {groups.map(([group, items]) => (
+          <div key={group} className="space-y-1" role="group" aria-label={group || undefined}>
+            {group && <div className="px-3 pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{group}</div>}
+            {items.map(({ to, label, icon: Icon }) => (
+              <NavLink
+                key={to}
+                to={to}
+                onClick={onNavigate}
+                className={({ isActive }) =>
+                  cn("flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-muted", isActive && "bg-muted font-medium")
+                }
+              >
+                <Icon className="size-4" />
+                <span className="flex-1">{label}</span>
+                {to === "/notifications" && unreadCount > 0 && (
+                  <span className="rounded-full bg-primary px-2 text-xs text-primary-foreground" aria-label={`${unreadCount} belum dibaca`}>
+                    {unreadCount}
+                  </span>
+                )}
+              </NavLink>
+            ))}
+          </div>
         ))}
       </nav>
       <div className="space-y-2 border-t p-3 text-sm">

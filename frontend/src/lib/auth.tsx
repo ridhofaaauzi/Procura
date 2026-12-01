@@ -13,6 +13,7 @@ interface AuthValue {
   can: (permission: string) => boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (input: { email: string; password: string; full_name: string; organization_name: string }) => Promise<void>;
+  acceptInvitation: (input: { token: string; password: string; full_name: string }) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -114,6 +115,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       register: async (input) => {
         await startSession(await api<Session>("/auth/register", { body: input, auth: false }));
+      },
+      acceptInvitation: async (input) => {
+        await startSession(await api<Session>("/invitations/accept", { body: input, auth: false }));
       },
       logout: async () => {
         const rt = sessionStorage.getItem("procura.refresh");

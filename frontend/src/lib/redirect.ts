@@ -1,4 +1,4 @@
-export const DEFAULT_LANDING = "/purchase-requests";
+export const DEFAULT_LANDING = "/dashboard";
 
 // Tujuan setelah login hanya boleh berupa path internal. Awalan "//" atau "/\" ditafsirkan browser sebagai
 // URL lain (protocol-relative), jadi ditolak untuk mencegah open redirect.

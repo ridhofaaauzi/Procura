@@ -3,6 +3,8 @@ import { api } from "@/lib/api";
 import type { Cycle, Department, Page, PR, PRDetail, TimelineEvent } from "@/lib/types";
 import { approvalKeys } from "@/features/approval/keys";
 import { notificationKeys } from "@/features/notification/keys";
+import { budgetKeys } from "@/features/budget/queries";
+import { poKeys } from "@/features/po/queries";
 import { prKeys, type PRListFilter } from "./keys";
 
 export const PR_PAGE_SIZE = 20;
@@ -67,6 +69,9 @@ export function usePRAction(id: string) {
         qc.invalidateQueries({ queryKey: prKeys.lists() }),
         qc.invalidateQueries({ queryKey: approvalKeys.all }),
         qc.invalidateQueries({ queryKey: notificationKeys.all }),
+        // membatalkan PR approved membatalkan PO draft dan melepas reservation budget
+        qc.invalidateQueries({ queryKey: poKeys.all }),
+        qc.invalidateQueries({ queryKey: budgetKeys.all }),
       ]),
   });
 }

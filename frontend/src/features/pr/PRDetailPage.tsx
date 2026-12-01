@@ -2,6 +2,10 @@ import { useParams } from "react-router-dom";
 import { ErrorState, ListSkeleton, PageHeader } from "@/components/common";
 import { ApprovalCycles } from "./components/ApprovalCycles";
 import { ItemsTable } from "./components/ItemsTable";
+import { QuotationsSection } from "@/features/quotation/QuotationsSection";
+import { PRPurchaseOrdersSection } from "@/features/po/PRPurchaseOrdersSection";
+import { useAuth } from "@/lib/auth";
+import { ACCESS, canAny } from "@/lib/permissions";
 import { PRActions } from "./components/PRActions";
 import { PRSummary } from "./components/PRSummary";
 import { Timeline } from "./components/Timeline";
@@ -9,6 +13,7 @@ import { usePRDetail } from "./queries";
 
 export function PRDetailPage() {
   const { id = "" } = useParams();
+  const { can } = useAuth();
   const pr = usePRDetail(id);
 
   if (pr.isPending) return <ListSkeleton rows={6} />;
@@ -27,6 +32,8 @@ export function PRDetailPage() {
           <PRSummary pr={d} />
           <ItemsTable revision={d.revision} />
           <ApprovalCycles prId={d.id} />
+          {canAny(can, ACCESS.quotationRead) && ["in_approval", "approved"].includes(d.status) && <QuotationsSection pr={d} />}
+          {canAny(can, ACCESS.poRead) && d.status === "approved" && <PRPurchaseOrdersSection pr={d} />}
         </div>
         <Timeline prId={d.id} />
       </div>

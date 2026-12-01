@@ -3,8 +3,9 @@ import { api } from "@/lib/api";
 import type { InboxItem, Page } from "@/lib/types";
 import { approvalKeys } from "./keys";
 
-export function useInbox() {
+export function useInbox(enabled = true) {
   return useInfiniteQuery({
+    enabled,
     queryKey: approvalKeys.inbox(),
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) => api<Page<InboxItem>>("/approvals/inbox", { query: { limit: 20, cursor: pageParam }, signal }),

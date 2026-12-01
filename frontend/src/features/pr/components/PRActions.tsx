@@ -63,6 +63,12 @@ const DIALOGS: Record<PRAction, DialogSpec> = {
   },
 };
 
+// Status yang dapat dibatalkan pemohon. approved hanya bila belum ada PO terbit (backend menolak dengan po_issued).
+export const CANCELLABLE: readonly string[] = ["draft", "in_approval", "rejected", "approved"];
+
+const APPROVED_CANCEL_DESCRIPTION =
+  "PR yang sudah disetujui dibatalkan: PO draft ikut dibatalkan dan reservation anggaran dilepas. Jika sudah ada PO terbit, batalkan PO tersebut terlebih dahulu.";
+
 // Tombol aksi ditentukan oleh status dari server + peran pemanggil. Menyembunyikan tombol bukan kontrol
 // keamanan: backend tetap menolak aksi yang tidak sah (dan UI menampilkan penolakannya di dalam dialog).
 export function PRActions({ pr }: { pr: PRDetail }) {
@@ -75,7 +81,12 @@ export function PRActions({ pr }: { pr: PRDetail }) {
   const task = useMyApprovalTask(pr.id, canAny(can, ACCESS.approve) && pr.status === "in_approval");
   const canDecide = task.data === true;
 
-  const spec = action ? DIALOGS[action] : null;
+  // Pembatalan PR approved punya akibat tambahan (TBD-03/04): PO draft ikut batal dan reservation dilepas.
+  const spec: DialogSpec | null = action
+    ? action === "cancel" && pr.status === "approved"
+      ? { ...DIALOGS.cancel, description: APPROVED_CANCEL_DESCRIPTION }
+      : DIALOGS[action]
+    : null;
 
   return (
     <>
@@ -88,7 +99,7 @@ export function PRActions({ pr }: { pr: PRDetail }) {
         </>
       )}
       {isOwner && pr.status === "rejected" && <Button onClick={() => setAction("revise")}>Buat revisi</Button>}
-      {isOwner && ["draft", "in_approval", "rejected"].includes(pr.status) && (
+      {isOwner && CANCELLABLE.includes(pr.status) && (
         <Button variant="outline" onClick={() => setAction("cancel")}>
           Batalkan PR
         </Button>

@@ -89,6 +89,26 @@ describe("routing dan navigasi berbasis permission", () => {
     expect(await screen.findByText("Halaman tidak ditemukan.")).toBeInTheDocument();
   });
 
+  it("kelompok Administrasi hanya memuat item yang izinnya dimiliki, dan hilang bila tidak ada", async () => {
+    sessionStorage.setItem("procura.refresh", "r1");
+    mockApi(["pr.read", "department.read", "member.read"]);
+    renderAt("/purchase-requests");
+    expect(await screen.findByRole("link", { name: /Departemen/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Anggota/ })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Administrasi" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Budget/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Workflow approval/ })).toBeNull();
+  });
+
+  it("tanpa izin administrasi: tidak ada kelompok Administrasi dan rutenya menolak akses", async () => {
+    sessionStorage.setItem("procura.refresh", "r1");
+    mockApi(["pr.read"]);
+    renderAt("/workflows");
+    expect(await screen.findByText("Anda tidak memiliki akses ke halaman ini.")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Administrasi" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Workflow approval/ })).toBeNull();
+  });
+
   it("menu geser tersedia di layar kecil melalui tombol menu", async () => {
     sessionStorage.setItem("procura.refresh", "r1");
     mockApi(["pr.read"]);

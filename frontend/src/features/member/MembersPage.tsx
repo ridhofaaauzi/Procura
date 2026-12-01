@@ -1,0 +1,148 @@
+import { useState } from "react";
+import { UserPlus } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { EmptyState, ErrorState, FieldError, ListSkeleton, PageHeader, StatusBadge, errorMessage } from "@/components/common";
+import { FormDialog } from "@/components/FormDialog";
+import { OptionSelect } from "@/components/OptionSelect";
+import { useAuth } from "@/lib/auth";
+import { PERM } from "@/lib/permissions";
+import type { Role } from "@/lib/types";
+import { useChangeRole, useInvite, useMembers, useRoles } from "./queries";
+
+const OWNER = "owner";
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const roleOptions = (roles: readonly Role[]) => roles.map((r) => ({ value: r.code, label: r.name }));
+const roleName = (roles: readonly Role[] | undefined, code: string) => roles?.find((r) => r.code === code)?.name ?? code;
+
+export function MembersPage() {
+  const { can, me } = useAuth();
+  const members = useMembers();
+  const canManage = can(PERM.MEMBER_MANAGE);
+  const roles = useRoles(canManage || can(PERM.MEMBER_INVITE));
+  const changeRole = useChangeRole();
+  const [inviting, setInviting] = useState(false);
+
+  const rows = members.data ?? [];
+  // Owner tidak dapat diubah dan tidak boleh menjadi pilihan; pilihan lain mengikuti role organisasi.
+  const assignable = (roles.data ?? []).filter((r) => r.code !== OWNER);
+  const myMembership = me?.memberships.find((m) => m.organization_id === me.active_organization_id)?.membership_id;
+
+  return (
+    <div>
+      <PageHeader
+        title="Anggota"
+        description="Pengguna yang tergabung di organisasi ini beserta role-nya."
+        actions={
+          can(PERM.MEMBER_INVITE) && (
+            <Button onClick={() => setInviting(true)}>
+              <UserPlus className="size-4" /> Undang anggota
+            </Button>
+          )
+        }
+      />
+      {changeRole.isError && (
+        <p role="alert" className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          {errorMessage(changeRole.error)}
+        </p>
+      )}
+      {members.isPending ? (
+        <ListSkeleton />
+      ) : members.isError ? (
+        <ErrorState error={members.error} onRetry={() => members.refetch()} />
+      ) : rows.length === 0 ? (
+        <EmptyState title="Belum ada anggota" />
+      ) : (
+        <div className="rounded-lg border bg-background">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Nama</TableHead>
+                <TableHead>Email</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((m) => {
+                const editable = canManage && m.role !== OWNER && m.membership_id !== myMembership && m.status === "active" && assignable.length > 0;
+                return (
+                  <TableRow key={m.membership_id}>
+                    <TableCell className="font-medium">{m.full_name}</TableCell>
+                    <TableCell className="text-muted-foreground">{m.email}</TableCell>
+                    <TableCell>
+                      {editable ? (
+                        <OptionSelect
+                          ariaLabel={`Role ${m.full_name}`}
+                          className="w-44"
+                          value={m.role}
+                          onChange={(role) =>
+                            role !== m.role && changeRole.mutate({ membershipId: m.membership_id, role }, { onSuccess: () => toast.success("Role diubah") })
+                          }
+                          options={roleOptions(assignable)}
+                          disabled={changeRole.isPending}
+                        />
+                      ) : (
+                        roleName(roles.data, m.role)
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={m.status === "active" ? "approved" : "cancelled"} label={m.status === "active" ? "Aktif" : m.status} />
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      {inviting && <InviteDialog roles={assignable} onClose={() => setInviting(false)} />}
+    </div>
+  );
+}
+
+function InviteDialog({ roles, onClose }: { roles: readonly Role[]; onClose: () => void }) {
+  const invite = useInvite();
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("");
+  const [touched, setTouched] = useState(false);
+  const emailOk = EMAIL_RE.test(email.trim());
+
+  return (
+    <FormDialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title="Undang anggota"
+      description="Tautan undangan dikirim ke email penerima. Token tidak ditampilkan di sini."
+      submitLabel="Kirim undangan"
+      canSubmit={emailOk && role !== ""}
+      onSubmit={async () => {
+        const inv = await invite.mutateAsync({ email: email.trim(), role });
+        // Hanya mode development tanpa SMTP yang mengembalikan token; produksi mengirimnya lewat email.
+        toast.success(inv.token ? "Undangan dibuat (mode development: token dikembalikan API)" : "Undangan dikirim ke email penerima");
+      }}
+    >
+      <div className="space-y-2">
+        <Label htmlFor="inv-email">Email</Label>
+        <Input
+          id="inv-email"
+          type="email"
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            setTouched(true);
+          }}
+        />
+        {touched && email !== "" && !emailOk && <FieldError message="Format email tidak valid" />}
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="inv-role">Role</Label>
+        <OptionSelect id="inv-role" value={role} onChange={setRole} options={roleOptions(roles)} placeholder="Pilih role..." />
+      </div>
+    </FormDialog>
+  );
+}
