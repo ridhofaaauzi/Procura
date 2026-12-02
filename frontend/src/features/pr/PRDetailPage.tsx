@@ -8,6 +8,7 @@ import { PRPurchaseOrdersSection } from "@/features/po/PRPurchaseOrdersSection";
 import { useAuth } from "@/lib/auth";
 import { ACCESS, canAny } from "@/lib/permissions";
 import { PRActions } from "./components/PRActions";
+import { PRStatusStepper } from "./components/PRStatusStepper";
 import { PRSummary } from "./components/PRSummary";
 import { Timeline } from "./components/Timeline";
 import { usePRDetail } from "./queries";
@@ -34,6 +35,7 @@ export function PRDetailPage() {
         description={`${d.number ?? "Draft (belum bernomor)"} · Revision ${d.current_revision_no}`}
         actions={<PRActions pr={d} />}
       />
+      <PRStatusStepper status={d.status} />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <PRSummary pr={d} />
