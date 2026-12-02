@@ -4,7 +4,7 @@ import { ArrowRight, Calendar, ClipboardCheck, FileText, Plus, ShoppingCart, Wal
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { EmptyState, ErrorState, PageHeader } from "@/components/common";
+import { DashboardSkeleton, EmptyState, ErrorState, PageHeader } from "@/components/common";
 import { OptionSelect } from "@/components/OptionSelect";
 import { useAuth } from "@/providers/auth";
 import { formatDateTime, formatRupiah, PR_STATUS_LABEL } from "@/lib/format";
@@ -126,18 +126,7 @@ export function DashboardPage() {
   const inbox = useInbox(hasApprovals && (data?.approvals?.pending ?? 0) > 0);
   const topTasks = inbox.data?.pages[0]?.items.slice(0, 5) ?? [];
 
-  if (isPending) {
-    return (
-      <div>
-        <PageHeader title="Dashboard" />
-        <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Memuat">
-          {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-40 w-full rounded-xl" />
-          ))}
-        </div>
-      </div>
-    );
-  }
+  if (isPending) return <DashboardSkeleton />;
   if (isError) return <ErrorState error={error} onRetry={() => refetch()} />;
 
   const { pr, approvals, po, budget } = data;

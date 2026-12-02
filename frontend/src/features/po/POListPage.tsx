@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { EmptyState, ErrorState, ListSkeleton, PageHeader } from "@/components/common";
+import { EmptyState, ErrorState, PageHeader, TableSkeleton } from "@/components/common";
 import { ExportButton } from "@/components/ExportButton";
 import { OptionSelect } from "@/components/OptionSelect";
 import { formatDate, formatRupiah } from "@/lib/format";
@@ -48,7 +48,7 @@ export function POListPage() {
       </div>
 
       {list.isPending ? (
-        <ListSkeleton />
+        <TableSkeleton rows={6} cols={6} />
       ) : list.isError ? (
         <ErrorState error={list.error} onRetry={() => list.refetch()} />
       ) : rows.length === 0 ? (

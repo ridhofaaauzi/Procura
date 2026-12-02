@@ -2,7 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { EmptyState, ErrorState, ListSkeleton, PageHeader } from "@/components/common";
+import { CardGridSkeleton, EmptyState, ErrorState, PageHeader } from "@/components/common";
 import { OptionSelect } from "@/components/OptionSelect";
 import { ReasonDialog } from "@/components/ReasonDialog";
 import { formatDateTime } from "@/lib/format";
@@ -47,7 +47,7 @@ export function WorkflowsPage() {
   const usedDepartments = new Set(overrides.map((w) => w.department_id));
   const freeDepartments = (departments.data?.items ?? []).filter((d) => !usedDepartments.has(d.id));
 
-  if (workflows.isPending) return <ListSkeleton rows={4} />;
+  if (workflows.isPending) return <CardGridSkeleton cards={3} />;
   if (workflows.isError) return <ErrorState error={workflows.error} onRetry={() => workflows.refetch()} />;
 
   return (

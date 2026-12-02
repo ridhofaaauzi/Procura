@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { EmptyState, ErrorState, FieldError, ListSkeleton, PageHeader, StatusBadge, errorMessage } from "@/components/common";
+import { EmptyState, ErrorState, FieldError, PageHeader, StatusBadge, TableSkeleton, errorMessage } from "@/components/common";
 import { FormDialog } from "@/components/FormDialog";
 import { OptionSelect } from "@/components/OptionSelect";
 import { useAuth } from "@/providers/auth";
@@ -53,7 +53,7 @@ export function MembersPage() {
         </p>
       )}
       {members.isPending ? (
-        <ListSkeleton />
+        <TableSkeleton rows={5} cols={5} />
       ) : members.isError ? (
         <ErrorState error={members.error} onRetry={() => members.refetch()} />
       ) : rows.length === 0 ? (

@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { AlertCircle, ChevronRight, Inbox } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api";
 import { PR_STATUS_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -127,15 +126,14 @@ export function EmptyState({ title, hint, action }: { title: string; hint?: stri
   );
 }
 
-export function ListSkeleton({ rows = 5 }: { rows?: number }) {
-  return (
-    <div className="space-y-2" aria-busy="true" aria-label="Memuat">
-      {Array.from({ length: rows }, (_, i) => (
-        <Skeleton key={i} className="h-12 w-full" />
-      ))}
-    </div>
-  );
-}
+export {
+  CardGridSkeleton,
+  DashboardSkeleton,
+  DetailSkeleton,
+  ListSkeleton,
+  PageSkeleton,
+  TableSkeleton,
+} from "@/components/Skeletons";
 
 export function FieldError({ message }: { message?: string }) {
   return message ? <p className="mt-1 text-sm text-destructive">{message}</p> : null;

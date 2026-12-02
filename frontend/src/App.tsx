@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { Layout } from "@/components/Layout";
-import { ErrorState, ListSkeleton } from "@/components/common";
+import { ErrorState, PageSkeleton } from "@/components/common";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/providers/auth";
 import { ACCESS, canAny, type Permission } from "@/lib/permissions";
@@ -33,11 +33,7 @@ const PODetailPage = page(() => import("@/features/po/PODetailPage"), "PODetailP
 const AcceptInvitationPage = page(() => import("@/features/auth/AcceptInvitationPage"), "AcceptInvitationPage");
 
 function PageFallback() {
-  return (
-    <div className="p-4 md:p-8">
-      <ListSkeleton />
-    </div>
-  );
+  return <PageSkeleton />;
 }
 
 function RequireAuth() {

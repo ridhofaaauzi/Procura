@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { EmptyState, ErrorState, ListSkeleton, PageHeader } from "@/components/common";
+import { CardGridSkeleton, EmptyState, ErrorState, PageHeader } from "@/components/common";
 import { FormDialog } from "@/components/FormDialog";
 import { useAuth } from "@/providers/auth";
 import { PERM } from "@/lib/permissions";
@@ -29,7 +29,7 @@ export function RolesPage() {
         description="Kelola daftar permission untuk setiap role organisasi. Role Owner selalu memiliki seluruh permission."
       />
       {roles.isPending || catalog.isPending ? (
-        <ListSkeleton rows={5} />
+        <CardGridSkeleton cards={4} />
       ) : roles.isError ? (
         <ErrorState error={roles.error} onRetry={() => roles.refetch()} />
       ) : catalog.isError ? (

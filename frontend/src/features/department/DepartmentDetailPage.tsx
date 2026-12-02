@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ErrorState, ListSkeleton, PageHeader, StatusBadge, errorMessage } from "@/components/common";
+import { DetailSkeleton, ErrorState, PageHeader, StatusBadge, errorMessage } from "@/components/common";
 import { OptionSelect } from "@/components/OptionSelect";
 import { useAuth } from "@/providers/auth";
 import { PERM, canAny } from "@/lib/permissions";
@@ -22,7 +22,7 @@ const STATUS_OPTIONS = [
 export function DepartmentDetailPage() {
   const { id = "" } = useParams();
   const dept = useDepartmentDetail(id);
-  if (dept.isPending) return <ListSkeleton rows={4} />;
+  if (dept.isPending) return <DetailSkeleton />;
   if (dept.isError) return <ErrorState error={dept.error} onRetry={() => dept.refetch()} />;
   return <DepartmentView key={dept.data.id} dept={dept.data} />;
 }

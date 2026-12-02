@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { EmptyState, ErrorState, FieldError, ListSkeleton, PageHeader } from "@/components/common";
+import { EmptyState, ErrorState, FieldError, PageHeader, TableSkeleton } from "@/components/common";
 import { FormDialog } from "@/components/FormDialog";
 import { OptionSelect } from "@/components/OptionSelect";
 import { useAuth } from "@/providers/auth";
@@ -51,7 +51,7 @@ export function BudgetsPage() {
       </div>
 
       {list.isPending ? (
-        <ListSkeleton />
+        <TableSkeleton rows={5} cols={5} />
       ) : list.isError ? (
         <ErrorState error={list.error} onRetry={() => list.refetch()} />
       ) : rows.length === 0 ? (

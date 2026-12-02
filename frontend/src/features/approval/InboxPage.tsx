@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { EmptyState, ErrorState, ListSkeleton, PageHeader } from "@/components/common";
+import { EmptyState, ErrorState, PageHeader, TableSkeleton } from "@/components/common";
 import { formatDateTime, formatRupiah } from "@/lib/format";
 import { useInbox } from "./queries";
 
@@ -13,7 +13,7 @@ export function InboxPage() {
     <div>
       <PageHeader title="Approval Inbox" description="Purchase Request yang menunggu keputusan Anda." />
       {inbox.isPending ? (
-        <ListSkeleton />
+        <TableSkeleton rows={5} cols={5} />
       ) : inbox.isError ? (
         <ErrorState error={inbox.error} onRetry={() => inbox.refetch()} />
       ) : rows.length === 0 ? (

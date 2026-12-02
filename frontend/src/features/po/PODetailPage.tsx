@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ErrorState, ListSkeleton, PageHeader } from "@/components/common";
+import { DetailSkeleton, ErrorState, PageHeader } from "@/components/common";
 import { ReasonDialog } from "@/components/ReasonDialog";
 import { AttachmentsSection } from "@/features/attachment/AttachmentsSection";
 import { useAuth } from "@/providers/auth";
@@ -18,7 +18,7 @@ import { useOrderStatus, usePOAction, usePODetail } from "./queries";
 export function PODetailPage() {
   const { id = "" } = useParams();
   const po = usePODetail(id);
-  if (po.isPending) return <ListSkeleton rows={5} />;
+  if (po.isPending) return <DetailSkeleton />;
   if (po.isError) return <ErrorState error={po.error} onRetry={() => po.refetch()} />;
   return <POView po={po.data} />;
 }

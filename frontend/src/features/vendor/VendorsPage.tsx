@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { EmptyState, ErrorState, FieldError, ListSkeleton, PageHeader, StatusBadge } from "@/components/common";
+import { EmptyState, ErrorState, FieldError, PageHeader, StatusBadge, TableSkeleton } from "@/components/common";
 import { FormDialog } from "@/components/FormDialog";
 import { OptionSelect } from "@/components/OptionSelect";
 import { useAuth } from "@/providers/auth";
@@ -74,7 +74,7 @@ export function VendorsPage() {
       </div>
 
       {list.isPending ? (
-        <ListSkeleton />
+        <TableSkeleton rows={6} cols={5} />
       ) : list.isError ? (
         <ErrorState error={list.error} onRetry={() => list.refetch()} />
       ) : rows.length === 0 ? (

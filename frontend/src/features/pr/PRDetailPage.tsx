@@ -1,5 +1,5 @@
 import { useParams } from "react-router-dom";
-import { ErrorState, ListSkeleton, PageHeader } from "@/components/common";
+import { DetailSkeleton, ErrorState, PageHeader } from "@/components/common";
 import { ApprovalCycles } from "./components/ApprovalCycles";
 import { ItemsTable } from "./components/ItemsTable";
 import { AttachmentsSection } from "@/features/attachment/AttachmentsSection";
@@ -18,7 +18,7 @@ export function PRDetailPage() {
   const { activeMembership, can } = useAuth();
   const pr = usePRDetail(id);
 
-  if (pr.isPending) return <ListSkeleton rows={6} />;
+  if (pr.isPending) return <DetailSkeleton withSidebar />;
   if (pr.isError) return <ErrorState error={pr.error} onRetry={() => pr.refetch()} />;
   const d = pr.data;
   const canEditAttachments = d.status === "draft" && d.requester_membership_id === activeMembership?.membership_id && canAny(can, ACCESS.prCreate);

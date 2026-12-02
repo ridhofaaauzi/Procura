@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { EmptyState, ErrorState, ListSkeleton, PageHeader, StatusBadge } from "@/components/common";
+import { EmptyState, ErrorState, PageHeader, StatusBadge, TableSkeleton } from "@/components/common";
 import { ExportButton } from "@/components/ExportButton";
 import { useAuth } from "@/providers/auth";
 import { formatDate, formatRupiah, PR_STATUS_LABEL } from "@/lib/format";
@@ -87,7 +87,7 @@ export function PRListPage() {
       </div>
 
       {list.isPending ? (
-        <ListSkeleton />
+        <TableSkeleton rows={6} cols={6} />
       ) : list.isError ? (
         <ErrorState error={list.error} onRetry={() => list.refetch()} />
       ) : rows.length === 0 ? (
