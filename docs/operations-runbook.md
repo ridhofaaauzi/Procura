@@ -31,7 +31,9 @@ manual dengan perintah yang sama di dalam skrip.
 ## 3. Backup
 
 Skrip: [backup.sh](../deploy/backup/backup.sh). Menghasilkan `<db>_<UTC>.dump` (pg_dump format custom), `.sha256`, dan `.counts`
-(jumlah baris per tabel). File ditulis sebagai `*.partial` lalu di-rename setelah arsip terbukti dapat dibaca dan berisi
+(jumlah baris per tabel). Bila `ATTACHMENTS_DIR` diset dan direktori ada (TBD-09), berkas lampiran juga diarsipkan sebagai
+`<db>_<UTC>.attachments.tar.gz` + `.sha256` (pulihkan dengan memverifikasi checksum lalu `tar -xzf <arsip> -C "$ATTACHMENTS_DIR"`).
+File ditulis sebagai `*.partial` lalu di-rename setelah arsip terbukti dapat dibaca dan berisi
 data, sehingga backup setengah jadi tidak pernah terlihat valid. Izin file `0600`.
 
 Terjadwal (compose):

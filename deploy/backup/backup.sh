@@ -4,6 +4,7 @@
 # Variabel (semua opsional kecuali koneksi):
 #   PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE   koneksi ke database yang di-backup (role dengan hak baca penuh)
 #   BACKUP_DIR              folder tujuan (default /backups)
+#   ATTACHMENTS_DIR         folder lampiran dokumen (opsional; jika ada, ikut diarsipkan ke *.attachments.tar.gz + sha256)
 #   BACKUP_RETENTION_DAYS   hapus backup lebih tua dari N hari (default 14; 0 = jangan hapus)
 #
 # Hasil: <db>_<UTC>.dump, <db>_<UTC>.dump.sha256, <db>_<UTC>.counts (jumlah baris per tabel saat backup).
@@ -19,7 +20,7 @@ base="$BACKUP_DIR/${PGDATABASE}_${ts}"
 mkdir -p "$BACKUP_DIR"
 umask 077   # backup berisi data bisnis dan hash password: hanya pemilik yang boleh membaca
 
-cleanup() { rm -f "$base.dump.partial" "$base.counts.partial" "$base.dump.sha256.partial"; }
+cleanup() { rm -f "$base.dump.partial" "$base.counts.partial" "$base.dump.sha256.partial" "$base.attachments.tar.gz.partial" "$base.attachments.tar.gz.sha256.partial"; }
 trap cleanup EXIT INT TERM
 
 echo "[backup] mulai $PGDATABASE -> $base.dump"
@@ -45,6 +46,15 @@ psql -X -At -d "$PGDATABASE" -c "SELECT format('%I', tablename) FROM pg_tables W
 mv "$base.counts.partial" "$base.counts"
 mv "$base.dump.sha256.partial" "$base.dump.sha256"
 mv "$base.dump.partial" "$base.dump"
+
+# Arsipkan berkas lampiran jika ATTACHMENTS_DIR diset dan ada (TBD-09).
+if [ -n "${ATTACHMENTS_DIR:-}" ] && [ -d "$ATTACHMENTS_DIR" ]; then
+  tar -czf "$base.attachments.tar.gz.partial" -C "$ATTACHMENTS_DIR" .
+  (cd "$BACKUP_DIR" && sha256sum "$(basename "$base").attachments.tar.gz.partial" | sed "s/\.partial\$//" >"$(basename "$base").attachments.tar.gz.sha256.partial")
+  mv "$base.attachments.tar.gz.sha256.partial" "$base.attachments.tar.gz.sha256"
+  mv "$base.attachments.tar.gz.partial" "$base.attachments.tar.gz"
+  echo "[backup] lampiran diarsipkan: $base.attachments.tar.gz"
+fi
 trap - EXIT INT TERM
 
 size="$(wc -c <"$base.dump" | tr -d ' ')"

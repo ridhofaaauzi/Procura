@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"github.com/procura/procura/backend/internal/config"
 	"github.com/procura/procura/backend/internal/modules/access"
 	"github.com/procura/procura/backend/internal/modules/approval"
+	"github.com/procura/procura/backend/internal/modules/attachment"
 	"github.com/procura/procura/backend/internal/modules/audit"
 	"github.com/procura/procura/backend/internal/modules/budget"
 	"github.com/procura/procura/backend/internal/modules/dashboard"
@@ -82,6 +84,11 @@ func New(t *testing.T, migrationsDir string) *Env {
 	poh := po.NewHandler(po.NewService(pool, budgetSvc, notificationSvc), log)
 	dbh := dashboard.NewHandler(dashboard.NewService(pool, accessSvc), log)
 	auh := audit.NewHandler(audit.NewService(pool), log)
+	attStore, err := attachment.NewLocalStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	atth := attachment.NewHandler(attachment.NewService(pool, accessSvc, attStore), log)
 	srv := httptest.NewServer(server.NewRouter(log, pool, ih.Mount,
 		func(r chi.Router) { ah.Mount(r, ih.Authn) },
 		func(r chi.Router) { auh.Mount(r, ih.Authn, ah.Require) },
@@ -93,7 +100,8 @@ func New(t *testing.T, migrationsDir string) *Env {
 		func(r chi.Router) { qh.Mount(r, ih.Authn, ah.Require) },
 		func(r chi.Router) { poh.Mount(r, ih.Authn, ah.Require) },
 		func(r chi.Router) { nh.Mount(r, ih.Authn, ah.Require) },
-		func(r chi.Router) { dbh.Mount(r, ih.Authn) }))
+		func(r chi.Router) { dbh.Mount(r, ih.Authn) },
+		func(r chi.Router) { atth.Mount(r, ih.Authn) }))
 	t.Cleanup(srv.Close)
 	return &Env{srv: srv, Pool: pool}
 }
@@ -136,6 +144,37 @@ func (e *Env) GetRaw(t *testing.T, path, token string) (int, http.Header, []byte
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, resp.Header, raw
+}
+
+// Upload mengirim multipart/form-data (field "file") ke /api/v1<path>.
+func (e *Env) Upload(t *testing.T, path, token, filename string, data []byte) (int, map[string]any, []byte) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, err := mw.CreateFormFile("file", filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodPost, e.srv.URL+"/api/v1"+path, &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	var m map[string]any
+	_ = json.Unmarshal(raw, &m)
+	return resp.StatusCode, m, raw
 }
 
 // Uniq membuat email unik lintas paket tes yang berjalan paralel: nanodetik saja bisa kembar pada jam kasar.

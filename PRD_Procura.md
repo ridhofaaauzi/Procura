@@ -516,8 +516,8 @@ TBD-11 [DIPUTUSKAN 28 Nov dan 1 Des 2026] Apa status lengkap untuk PR, PO, invit
 TBD-12 [DIPUTUSKAN 1 Des 2026] Apakah laporan/export termasuk MVP dan format apa yang dibutuhkan? Keputusan: MVP menyediakan export
 CSV untuk daftar PR, daftar PO, dan transaksi budget, mengikuti filter dan hak baca pengguna. Laporan ringkas per departemen/vendor
 dan laporan terjadwal tidak masuk MVP. Reporting
-Seluruh open question (TBD-01 sampai TBD-12) telah diputuskan per 1 Des 2026. Keputusan TBD-12 (export CSV) telah diimplementasikan;
-keputusan TBD-09 (attachment) masih perlu diimplementasikan sebelum fitur terkait dinyatakan production-ready.
+Seluruh open question (TBD-01 sampai TBD-12) telah diputuskan per 1 Des 2026. Keputusan TBD-09 (attachment) dan TBD-12 (export CSV)
+telah diimplementasikan.
 ## 13. Glossary
 IstilahDefinisi
 TenantOrganisasi yang menggunakan Procura sebagai ruang data terisolasi.

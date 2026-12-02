@@ -124,6 +124,17 @@ Quotation terikat pada satu revision PR (composite FK menjamin item dan revision
 
 Satu PO = satu vendor dengan item dari satu PR `approved`; satu PR dapat menghasilkan banyak PO. Kuantitas kumulatif PO aktif (draft + issued) per item tidak boleh melebihi kuantitas PR (409 `quantity_exceeded`; dijaga lock baris PR dan trigger database). Status `draft` → `issued` → `cancelled`: issue memberi nomor `PO-<tahun>-<5 digit>`, membekukan PO (trigger), dan memindahkan nilainya dari reservation PR ke `used` budget; total PO aktif tidak boleh melebihi reservation PR (409 `budget_unavailable`, PO tetap draft). Cancel PO yang sudah terbit mengembalikan budget dan kuantitas. Sisa reservation dilepas otomatis saat seluruh kuantitas PR tercakup PO terbit (TBD-03). Event audit: `po.create|update|issue|cancel`, `budget.consume|restore`. Rancangan: [docs/schema-po-draft.md](docs/schema-po-draft.md).
 
+## Lampiran Dokumen / Attachment (TBD-09, `/api/v1`, semua butuh Bearer)
+| Method | Path | Permission |
+|---|---|---|
+| GET/POST | `/purchase-requests/{id}/attachments` | baca: `pr.read`/`pr.read_all`/`pr.approve` (sesuai cakupan PR); tulis: `pr.create` (pemohon, PR `draft`) |
+| GET/POST | `/quotations/{id}/attachments` | baca: `quotation.read`; tulis: `quotation.manage` (quotation aktif pada PR `in_approval`/`approved`) |
+| GET/POST | `/purchase-orders/{id}/attachments` | baca: `po.read`; tulis: `po.manage` (PO `draft`) |
+| GET | `/attachments/{id}/download` | mengikuti hak baca dokumen induk + isolasi tenant |
+| DELETE | `/attachments/{id}` | mengikuti hak tulis & status dokumen induk |
+
+Upload menggunakan `multipart/form-data` (field `file`). Batas 10 MB per berkas dan maksimal 10 berkas per dokumen (dijaga lock baris dokumen induk); tipe diizinkan hanya PDF, JPG, dan PNG (diverifikasi dari isi berkas/magic bytes, bukan ekstensi). Disimpan di `ATTACHMENTS_DIR` (default `./data/attachments`) dengan kunci acak tanpa nama berkas pengguna; unduhan selalu memakai `Content-Disposition: attachment` dan `nosniff`. Event audit: `attachment.upload`, `attachment.delete`.
+
 ## Notifikasi (`/api/v1`, semua butuh Bearer)
 | Method | Path | Permission |
 |---|---|---|
@@ -165,9 +176,9 @@ React + TypeScript + Vite, Tailwind CSS v4 + shadcn/ui, React Router, TanStack Q
 - Produksi: nginx menyajikan SPA (fallback `index.html`) dan meneruskan `/api/` ke host `api:8080`.
 - Struktur: `src/features/<domain>/` (halaman, `keys.ts` key factory, `queries.ts` hook TanStack Query, komponen), `src/lib/` (API client, auth, permission, navigasi), `src/components/` (UI bersama + shadcn). Menu dan rute memakai satu tabel permission (`lib/permissions.ts`, `lib/navigation.ts`); halaman dimuat lazy per rute; filter daftar PR disimpan di URL dengan debounce pencarian.
 - Ketahanan: error boundary per halaman, tampilan 403/404/gangguan server, timeout 30 detik dan pembatalan request (AbortSignal) pada setiap query, retry hanya untuk jaringan/5xx, tujuan redirect login divalidasi (anti open redirect), permission dimuat ulang saat tab aktif kembali, navigasi mobile lewat menu geser.
-- Kualitas: `npm run lint` (ESLint 9 + typescript-eslint, react-hooks, jsx-a11y; komponen `ui/` hasil shadcn dikecualikan), `npm run typecheck`, `npm test` (115 tes: klien API, sesi/logout/cache, routing dan permission, dialog aksi, filter URL, export CSV, dashboard, quotation, PO), semuanya di CI. ESLint ditahan di v9 karena `eslint-plugin-jsx-a11y` belum mendukung v10.
+- Kualitas: `npm run lint` (ESLint 9 + typescript-eslint, react-hooks, jsx-a11y; komponen `ui/` hasil shadcn dikecualikan), `npm run typecheck`, `npm test` (118 tes: klien API, sesi/logout/cache, routing dan permission, dialog aksi, filter URL, export CSV, attachment, dashboard, quotation, PO), semuanya di CI. ESLint ditahan di v9 karena `eslint-plugin-jsx-a11y` belum mendukung v10.
 - `npx shadcn add ...` menambahkan paket `cn` dan impor `from "cn"`; setelah menambah komponen, ganti ke `@/lib/utils` dan jalankan `npm uninstall cn` agar hanya ada satu implementasi.
-- Belum: ubah quotation yang sudah dicatat, override permission per anggota, pengelolaan role, dan attachment dokumen (TBD-09).
+- Belum: ubah quotation yang sudah dicatat, override permission per anggota, dan pengelolaan role.
 
 ## Status
-Foundation, Identity, Authorization, Audit Trail, Departemen, Vendor, dan Budget (termasuk reservation atomik) selesai. Purchase Request (draft, item, submit, cancel) selesai. Workflow approval (sequential/parallel, reject, pengajuan ulang, reservation budget saat approval akhir) selesai. Quotation (catat, pilih satu per revision, withdraw) selesai. Purchase Order (multi-PO dari satu PR, kuantitas kumulatif, konsumsi budget) selesai. Notifikasi (in-app + email via outbox), Dashboard agregat, hardening keamanan, operasional backup/restore, CI, dan Export CSV PR/PO/ledger budget (TBD-12, dengan proteksi formula injection, BOM UTF-8, dan audit `pr.export|po.export|budget.export`) selesai. Seluruh open question di PRD bagian 12.2 (`TBD-01` sampai `TBD-12`) sudah diputuskan (TBD-10: RPO 24 jam, RTO 4 jam, availability 99,5%, p95 baca < 500 ms); tersisa implementasi **TBD-09** (attachment: PDF/JPG/PNG, 10 MB, maks 10 file per dokumen pada PR, Quotation, PO).
+Seluruh modul MVP backend & frontend telah selesai: Foundation, Identity, Authorization, Audit Trail, Departemen, Vendor, Budget (reservation atomik & pelepasan otomatis TBD-03), Purchase Request (termasuk batal PR approved TBD-04), Workflow Approval, Quotation, Purchase Order (multi-PO & konsumsi budget), Notifikasi (in-app + email outbox), Dashboard agregat, Hardening keamanan, Operasional backup/restore, CI, Export CSV (TBD-12), dan Lampiran Dokumen / Attachment pada PR, Quotation, dan PO (TBD-09). Seluruh open question di PRD bagian 12.2 (`TBD-01` sampai `TBD-12`) telah diputuskan dan diimplementasikan (TBD-10: RPO 24 jam, RTO 4 jam, availability 99,5%, p95 baca < 500 ms).

@@ -15,6 +15,7 @@ import { formatDate, formatRupiah } from "@/lib/format";
 import { PERM } from "@/lib/permissions";
 import type { PRDetail, Quotation } from "@/lib/types";
 import { validDecimal } from "@/features/pr/validation";
+import { AttachmentsSection } from "@/features/attachment/AttachmentsSection";
 import { useActiveVendors } from "@/features/vendor/queries";
 import { useCreateQuotation, usePRQuotations, useQuotationAction, useQuotationDetail, type QuotationAction } from "./queries";
 
@@ -67,7 +68,7 @@ export function QuotationsSection({ pr }: { pr: PRDetail }) {
             </TableHeader>
             <TableBody>
               {rows.map((q) => (
-                <QuotationRow key={q.id} q={q} canManage={canManage} />
+                <QuotationRow key={q.id} q={q} canManage={canManage} prOpen={OPEN_STATUSES.includes(pr.status)} />
               ))}
             </TableBody>
           </Table>
@@ -78,7 +79,7 @@ export function QuotationsSection({ pr }: { pr: PRDetail }) {
   );
 }
 
-function QuotationRow({ q, canManage }: { q: Quotation; canManage: boolean }) {
+function QuotationRow({ q, canManage, prOpen }: { q: Quotation; canManage: boolean; prOpen: boolean }) {
   const [open, setOpen] = useState(false);
   const [action, setAction] = useState<QuotationAction | null>(null);
   const detail = useQuotationDetail(q.id, open);
@@ -144,6 +145,7 @@ function QuotationRow({ q, canManage }: { q: Quotation; canManage: boolean }) {
                     </li>
                   ))}
                 </ul>
+                <AttachmentsSection entityType="quotation" entityId={q.id} canEdit={canManage && prOpen && q.status !== "withdrawn"} compact />
               </div>
             )}
           </TableCell>

@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorState, ListSkeleton, PageHeader } from "@/components/common";
 import { ReasonDialog } from "@/components/ReasonDialog";
+import { AttachmentsSection } from "@/features/attachment/AttachmentsSection";
 import { useAuth } from "@/lib/auth";
 import { formatDate, formatDateTime, formatRupiah } from "@/lib/format";
 import { PERM } from "@/lib/permissions";
@@ -136,6 +137,8 @@ function POView({ po }: { po: PODetail }) {
             </Table>
           </CardContent>
         </Card>
+
+        <AttachmentsSection entityType="purchase_order" entityId={po.id} canEdit={canManage && po.status === "draft"} />
       </div>
 
       {action === "edit" && orderStatus.data && (

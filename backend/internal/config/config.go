@@ -25,6 +25,7 @@ type Config struct {
 	// Email notifikasi; aktif hanya bila SMTP_HOST dan SMTP_FROM terisi (tanpa itu hanya notifikasi in-app).
 	SMTPHost, SMTPPort, SMTPUser, SMTPPassword, SMTPFrom string
 	AppPublicURL                                         string // basis tautan di email (mis. https://app.procura.id); opsional
+	AttachmentsDir                                       string // direktori penyimpanan lampiran dokumen (TBD-09)
 
 	// Hardening HTTP dan database.
 	RequestTimeout       time.Duration // batas waktu per request (context)
@@ -77,17 +78,18 @@ func LoadDotEnv() {
 func Load() (Config, error) {
 	LoadDotEnv()
 	cfg := Config{
-		Env:          getenv("APP_ENV", "development"),
-		HTTPAddr:     getenv("HTTP_ADDR", ":8080"),
-		DatabaseURL:  os.Getenv("DATABASE_URL"),
-		LogLevel:     getenv("LOG_LEVEL", "info"),
-		JWTSecret:    os.Getenv("JWT_SECRET"),
-		SMTPHost:     os.Getenv("SMTP_HOST"),
-		SMTPPort:     getenv("SMTP_PORT", "587"),
-		SMTPUser:     os.Getenv("SMTP_USER"),
-		SMTPPassword: os.Getenv("SMTP_PASSWORD"),
-		SMTPFrom:     os.Getenv("SMTP_FROM"),
-		AppPublicURL: strings.TrimRight(os.Getenv("APP_PUBLIC_URL"), "/"),
+		Env:            getenv("APP_ENV", "development"),
+		HTTPAddr:       getenv("HTTP_ADDR", ":8080"),
+		DatabaseURL:    os.Getenv("DATABASE_URL"),
+		LogLevel:       getenv("LOG_LEVEL", "info"),
+		JWTSecret:      os.Getenv("JWT_SECRET"),
+		SMTPHost:       os.Getenv("SMTP_HOST"),
+		SMTPPort:       getenv("SMTP_PORT", "587"),
+		SMTPUser:       os.Getenv("SMTP_USER"),
+		SMTPPassword:   os.Getenv("SMTP_PASSWORD"),
+		SMTPFrom:       os.Getenv("SMTP_FROM"),
+		AppPublicURL:   strings.TrimRight(os.Getenv("APP_PUBLIC_URL"), "/"),
+		AttachmentsDir: getenv("ATTACHMENTS_DIR", "./data/attachments"),
 	}
 
 	secs, err := strconv.Atoi(getenv("SHUTDOWN_TIMEOUT_SECONDS", "15"))

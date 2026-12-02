@@ -118,14 +118,15 @@ export async function apiRaw(path: string, opts: RequestOptions = {}): Promise<R
   }
   const send = () => {
     const headers: Record<string, string> = {};
-    if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+    const isForm = typeof FormData !== "undefined" && opts.body instanceof FormData;
+    if (opts.body !== undefined && !isForm) headers["Content-Type"] = "application/json";
     if (opts.auth !== false && accessToken) headers.Authorization = `Bearer ${accessToken}`;
     return request(
       url,
       {
         method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"),
         headers,
-        body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+        body: opts.body === undefined ? undefined : isForm ? (opts.body as FormData) : JSON.stringify(opts.body),
       },
       opts,
     );

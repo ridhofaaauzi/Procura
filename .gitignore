@@ -3,6 +3,8 @@
 node_modules/
 dist/
 backend/bin/
+backend/data/
+data/attachments/
 *.exe
 *.test
 *.out

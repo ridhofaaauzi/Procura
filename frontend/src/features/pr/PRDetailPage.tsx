@@ -2,6 +2,7 @@ import { useParams } from "react-router-dom";
 import { ErrorState, ListSkeleton, PageHeader } from "@/components/common";
 import { ApprovalCycles } from "./components/ApprovalCycles";
 import { ItemsTable } from "./components/ItemsTable";
+import { AttachmentsSection } from "@/features/attachment/AttachmentsSection";
 import { QuotationsSection } from "@/features/quotation/QuotationsSection";
 import { PRPurchaseOrdersSection } from "@/features/po/PRPurchaseOrdersSection";
 import { useAuth } from "@/lib/auth";
@@ -13,12 +14,14 @@ import { usePRDetail } from "./queries";
 
 export function PRDetailPage() {
   const { id = "" } = useParams();
-  const { can } = useAuth();
+  const { me, can } = useAuth();
   const pr = usePRDetail(id);
 
   if (pr.isPending) return <ListSkeleton rows={6} />;
   if (pr.isError) return <ErrorState error={pr.error} onRetry={() => pr.refetch()} />;
   const d = pr.data;
+  const myMembership = me?.memberships.find((m) => m.organization_id === me.active_organization_id)?.membership_id;
+  const canEditAttachments = d.status === "draft" && d.requester_membership_id === myMembership && canAny(can, ACCESS.prCreate);
 
   return (
     <div>
@@ -31,6 +34,7 @@ export function PRDetailPage() {
         <div className="space-y-6 lg:col-span-2">
           <PRSummary pr={d} />
           <ItemsTable revision={d.revision} />
+          <AttachmentsSection entityType="purchase_request" entityId={d.id} canEdit={canEditAttachments} />
           <ApprovalCycles prId={d.id} />
         </div>
         <Timeline prId={d.id} />
