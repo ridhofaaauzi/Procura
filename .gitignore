@@ -2,6 +2,8 @@
 *.local
 node_modules/
 dist/
+landing/.next/
+landing/out/
 backend/bin/
 backend/data/
 data/attachments/

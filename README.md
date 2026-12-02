@@ -7,7 +7,8 @@ Go (chi, pgx, goose) · PostgreSQL 16 · React + TypeScript (Vite)
 
 ## Struktur
 - `backend/` — API Go, modular monolith (`internal/modules/<domain>`), `migrations/`
-- `frontend/` — React SPA
+- `frontend/` — React SPA (aplikasi utama, deploy ke `app.procura.com`)
+- `landing/` — Next.js App Router SSG (landing page marketing, deploy ke `procura.com`)
 - `docker-compose.yml` — PostgreSQL lokal
 
 ## Menjalankan lokal
