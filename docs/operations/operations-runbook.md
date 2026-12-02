@@ -30,7 +30,7 @@ manual dengan perintah yang sama di dalam skrip.
 
 ## 3. Backup
 
-Skrip: [backup.sh](../deploy/backup/backup.sh). Menghasilkan `<db>_<UTC>.dump` (pg_dump format custom), `.sha256`, dan `.counts`
+Skrip: [backup.sh](../../deploy/backup/backup.sh). Menghasilkan `<db>_<UTC>.dump` (pg_dump format custom), `.sha256`, dan `.counts`
 (jumlah baris per tabel). Bila `ATTACHMENTS_DIR` diset dan direktori ada (TBD-09), berkas lampiran juga diarsipkan sebagai
 `<db>_<UTC>.attachments.tar.gz` + `.sha256` (pulihkan dengan memverifikasi checksum lalu `tar -xzf <arsip> -C "$ATTACHMENTS_DIR"`).
 File ditulis sebagai `*.partial` lalu di-rename setelah arsip terbukti dapat dibaca dan berisi
@@ -61,7 +61,7 @@ PGHOST=... PGUSER=procura_backup PGPASSWORD=... PGDATABASE=procura BACKUP_DIR=/b
 
 ## 4. Verifikasi pemulihan (latihan)
 
-Backup yang belum pernah dipulihkan belum dapat dianggap backup. [verify-restore.sh](../deploy/backup/verify-restore.sh)
+Backup yang belum pernah dipulihkan belum dapat dianggap backup. [verify-restore.sh](../../deploy/backup/verify-restore.sh)
 memulihkan dump terbaru ke database **sementara**, memeriksa, lalu menghapusnya. Jalankan mingguan dan setelah mengubah
 prosedur backup:
 
@@ -75,7 +75,7 @@ ikut pulih; UPDATE pada `audit_logs` tetap ditolak; jumlah baris setiap tabel sa
 
 ## 5. Pemulihan bencana (restore ke produksi)
 
-[restore.sh](../deploy/backup/restore.sh): `restore.sh <file.dump> <database_target> [--overwrite]`. Aman secara default:
+[restore.sh](../../deploy/backup/restore.sh): `restore.sh <file.dump> <database_target> [--overwrite]`. Aman secara default:
 memverifikasi checksum, menolak jika target sudah ada, menolak nama database yang tidak aman, tidak menyentuh database lain.
 
 Urutan saat insiden:

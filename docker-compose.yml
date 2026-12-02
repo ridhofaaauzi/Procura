@@ -19,7 +19,7 @@ services:
       retries: 10
 
   # Backup terjadwal: `docker compose --profile backup up -d backup`. Menyimpan dump + checksum ke volume `backups`
-  # (pindahkan salinannya ke luar host ini; lihat docs/operations-runbook.md). Tidak ikut `docker compose up` biasa.
+  # (pindahkan salinannya ke luar host ini; lihat docs/operations/operations-runbook.md). Tidak ikut `docker compose up` biasa.
   backup:
     profiles: ["backup"]
     image: postgres:16-alpine
