@@ -2,6 +2,7 @@ import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { Layout } from "@/components/Layout";
 import { AppShellSkeleton, ErrorState } from "@/components/common";
+import { LoginPage, RegisterPage } from "@/features/auth/AuthPages";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/providers/auth";
 import { ACCESS, canAny, type Permission } from "@/lib/permissions";
@@ -13,8 +14,6 @@ function page<K extends string>(load: () => Promise<Record<K, ComponentType>>, n
 }
 
 const DashboardPage = page(() => import("@/features/dashboard/DashboardPage"), "DashboardPage");
-const LoginPage = page(() => import("@/features/auth/AuthPages"), "LoginPage");
-const RegisterPage = page(() => import("@/features/auth/AuthPages"), "RegisterPage");
 const PRListPage = page(() => import("@/features/pr/PRListPage"), "PRListPage");
 const PRFormPage = page(() => import("@/features/pr/PRFormPage"), "PRFormPage");
 const PRDetailPage = page(() => import("@/features/pr/PRDetailPage"), "PRDetailPage");
@@ -51,35 +50,40 @@ const guarded = (any: readonly Permission[], el: ReactNode) => <RequirePermissio
 
 export function App() {
   return (
-    <Suspense fallback={<AppShellSkeleton />}>
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
-        <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
-        <Route element={<RequireAuth />}>
-          <Route element={<Layout />}>
-            <Route index element={<Navigate to={DEFAULT_LANDING} replace />} />
-            <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/purchase-requests" element={guarded(ACCESS.prList, <PRListPage />)} />
-            <Route path="/purchase-requests/new" element={guarded(ACCESS.prCreate, <PRFormPage />)} />
-            <Route path="/purchase-requests/:id/edit" element={guarded(ACCESS.prCreate, <PRFormPage />)} />
-            <Route path="/purchase-requests/:id" element={<PRDetailPage />} />
-            <Route path="/approvals" element={guarded(ACCESS.approve, <InboxPage />)} />
-            <Route path="/notifications" element={<NotificationsPage />} />
-            <Route path="/departments" element={guarded(ACCESS.departmentRead, <DepartmentsPage />)} />
-            <Route path="/departments/:id" element={guarded(ACCESS.departmentRead, <DepartmentDetailPage />)} />
-            <Route path="/budgets" element={guarded(ACCESS.budgetRead, <BudgetsPage />)} />
-            <Route path="/budgets/:id" element={guarded(ACCESS.budgetRead, <BudgetDetailPage />)} />
-            <Route path="/workflows" element={guarded(ACCESS.workflowManage, <WorkflowsPage />)} />
-            <Route path="/members" element={guarded(ACCESS.memberRead, <MembersPage />)} />
-            <Route path="/roles" element={guarded(ACCESS.roleManage, <RolesPage />)} />
-            <Route path="/vendors" element={guarded(ACCESS.vendorRead, <VendorsPage />)} />
-            <Route path="/purchase-orders" element={guarded(ACCESS.poRead, <POListPage />)} />
-            <Route path="/purchase-orders/:id" element={guarded(ACCESS.poRead, <PODetailPage />)} />
-            <Route path="*" element={<ErrorState error={new ApiError(404, "not_found", "Halaman tidak ditemukan.")} />} />
-          </Route>
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
+      <Route
+        path="/accept-invitation"
+        element={
+          <Suspense fallback={null}>
+            <AcceptInvitationPage />
+          </Suspense>
+        }
+      />
+      <Route element={<RequireAuth />}>
+        <Route element={<Layout />}>
+          <Route index element={<Navigate to={DEFAULT_LANDING} replace />} />
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/purchase-requests" element={guarded(ACCESS.prList, <PRListPage />)} />
+          <Route path="/purchase-requests/new" element={guarded(ACCESS.prCreate, <PRFormPage />)} />
+          <Route path="/purchase-requests/:id/edit" element={guarded(ACCESS.prCreate, <PRFormPage />)} />
+          <Route path="/purchase-requests/:id" element={<PRDetailPage />} />
+          <Route path="/approvals" element={guarded(ACCESS.approve, <InboxPage />)} />
+          <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/departments" element={guarded(ACCESS.departmentRead, <DepartmentsPage />)} />
+          <Route path="/departments/:id" element={guarded(ACCESS.departmentRead, <DepartmentDetailPage />)} />
+          <Route path="/budgets" element={guarded(ACCESS.budgetRead, <BudgetsPage />)} />
+          <Route path="/budgets/:id" element={guarded(ACCESS.budgetRead, <BudgetDetailPage />)} />
+          <Route path="/workflows" element={guarded(ACCESS.workflowManage, <WorkflowsPage />)} />
+          <Route path="/members" element={guarded(ACCESS.memberRead, <MembersPage />)} />
+          <Route path="/roles" element={guarded(ACCESS.roleManage, <RolesPage />)} />
+          <Route path="/vendors" element={guarded(ACCESS.vendorRead, <VendorsPage />)} />
+          <Route path="/purchase-orders" element={guarded(ACCESS.poRead, <POListPage />)} />
+          <Route path="/purchase-orders/:id" element={guarded(ACCESS.poRead, <PODetailPage />)} />
+          <Route path="*" element={<ErrorState error={new ApiError(404, "not_found", "Halaman tidak ditemukan.")} />} />
         </Route>
-      </Routes>
-    </Suspense>
+      </Route>
+    </Routes>
   );
 }
