@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { AlertCircle, Inbox } from "lucide-react";
+import { Link } from "react-router-dom";
+import { AlertCircle, ChevronRight, Inbox } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -9,31 +10,76 @@ import { cn } from "@/lib/utils";
 
 const STATUS_STYLE: Record<string, string> = {
   draft: "bg-slate-100 text-slate-700 border-slate-200",
-  in_approval: "bg-amber-100 text-amber-800 border-amber-200",
-  approved: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  rejected: "bg-red-100 text-red-800 border-red-200",
+  in_approval: "bg-amber-50 text-amber-800 border-amber-200",
+  approved: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  rejected: "bg-red-50 text-red-800 border-red-200",
   cancelled: "bg-zinc-100 text-zinc-500 border-zinc-200",
   pending: "bg-slate-100 text-slate-700 border-slate-200",
-  active: "bg-amber-100 text-amber-800 border-amber-200",
+  active: "bg-amber-50 text-amber-800 border-amber-200",
   skipped: "bg-zinc-100 text-zinc-500 border-zinc-200",
+};
+
+const STATUS_DOT: Record<string, string> = {
+  draft: "bg-slate-400",
+  in_approval: "bg-amber-500",
+  approved: "bg-emerald-500",
+  rejected: "bg-red-500",
+  cancelled: "bg-zinc-400",
+  pending: "bg-slate-400",
+  active: "bg-amber-500",
+  skipped: "bg-zinc-400",
 };
 
 export function StatusBadge({ status, label }: { status: string; label?: string }) {
   return (
-    <Badge variant="outline" className={cn("font-medium", STATUS_STYLE[status])}>
+    <Badge variant="outline" className={cn("gap-1.5 font-medium", STATUS_STYLE[status])}>
+      <span className={cn("size-1.5 rounded-full", STATUS_DOT[status] ?? "bg-current")} aria-hidden="true" />
       {label ?? PR_STATUS_LABEL[status] ?? status}
     </Badge>
   );
 }
 
-export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
+export interface BreadcrumbItem {
+  label: string;
+  to?: string;
+}
+
+export function PageHeader({
+  title,
+  description,
+  actions,
+  breadcrumbs,
+}: {
+  title: string;
+  description?: string;
+  actions?: ReactNode;
+  breadcrumbs?: readonly BreadcrumbItem[];
+}) {
   return (
-    <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+    <div className="mb-6 space-y-2">
+      {breadcrumbs && breadcrumbs.length > 0 && (
+        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+          {breadcrumbs.map((b, i) => (
+            <span key={`${b.label}-${i}`} className="inline-flex items-center gap-1">
+              {i > 0 && <ChevronRight className="size-3.5 text-muted-foreground/60" aria-hidden="true" />}
+              {b.to ? (
+                <Link to={b.to} className="transition-colors hover:text-foreground hover:underline">
+                  {b.label}
+                </Link>
+              ) : (
+                <span className="font-medium text-foreground/80">{b.label}</span>
+              )}
+            </span>
+          ))}
+        </nav>
+      )}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+          {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+        </div>
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
-      {actions && <div className="flex gap-2">{actions}</div>}
     </div>
   );
 }

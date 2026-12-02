@@ -1,23 +1,85 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { CheckCircle2, ShieldCheck, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { BrandLogo } from "@/components/BrandLogo";
 import { errorMessage } from "@/components/common";
 import { useAuth } from "@/lib/auth";
 import { DEFAULT_LANDING, safeRedirect } from "@/lib/redirect";
 
+const HIGHLIGHTS = [
+  {
+    icon: CheckCircle2,
+    title: "Workflow approval bertingkat",
+    desc: "Pengajuan PR hingga persetujuan lintas departemen dengan jejak revisi yang terkunci.",
+  },
+  {
+    icon: Wallet,
+    title: "Kontrol budget real-time",
+    desc: "Reservasi dan konsumsi anggaran atomik untuk mencegah pembelian melebihi pagu.",
+  },
+  {
+    icon: ShieldCheck,
+    title: "Audit trail & RBAC ketat",
+    desc: "Isolasi multi-tenant, hak akses granular, dan catatan audit tidak dapat diubah.",
+  },
+];
+
 function Shell({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/30 p-4">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle className="text-2xl">{title}</CardTitle>
-          <CardDescription>{description}</CardDescription>
-        </CardHeader>
-        <CardContent>{children}</CardContent>
-      </Card>
+    <div className="grid min-h-screen lg:grid-cols-2">
+      <div className="relative hidden flex-col justify-between overflow-hidden bg-gradient-to-br from-primary via-primary to-slate-900 p-10 text-primary-foreground lg:flex">
+        <div
+          className="pointer-events-none absolute inset-0 opacity-15"
+          style={{
+            backgroundImage: "radial-gradient(circle at 1px 1px, rgba(255,255,255,0.6) 1px, transparent 0)",
+            backgroundSize: "24px 24px",
+          }}
+        />
+        <div className="relative z-10">
+          <BrandLogo inverted />
+        </div>
+        <div className="relative z-10 max-w-md space-y-6">
+          <div className="space-y-2">
+            <h2 className="text-3xl font-bold tracking-tight text-white">
+              Kendalikan pengadaan perusahaan dalam satu alur transparan.
+            </h2>
+            <p className="text-sm leading-relaxed text-white/75">
+              Dari Purchase Request, approval, perbandingan quotation, hingga Purchase Order — terhubung langsung dengan anggaran organisasi.
+            </p>
+          </div>
+          <ul className="space-y-4 pt-2">
+            {HIGHLIGHTS.map(({ icon: Icon, title: itemTitle, desc }) => (
+              <li key={itemTitle} className="flex items-start gap-3">
+                <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-sky-300">
+                  <Icon className="size-4" />
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-white">{itemTitle}</p>
+                  <p className="text-xs leading-relaxed text-white/70">{desc}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="relative z-10 text-xs text-white/50">Procura · B2B Procurement Management Platform</p>
+      </div>
+
+      <div className="flex flex-col items-center justify-center bg-slate-50/70 p-6 sm:p-10">
+        <div className="mb-6 lg:hidden">
+          <BrandLogo />
+        </div>
+        <Card className="w-full max-w-md shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-2xl font-bold tracking-tight">{title}</CardTitle>
+            <CardDescription>{description}</CardDescription>
+          </CardHeader>
+          <CardContent>{children}</CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

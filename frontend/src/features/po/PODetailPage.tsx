@@ -45,6 +45,10 @@ function POView({ po }: { po: PODetail }) {
   return (
     <div>
       <PageHeader
+        breadcrumbs={[
+          { label: "Purchase Order", to: "/purchase-orders" },
+          { label: po.number ?? "Draft PO" },
+        ]}
         title={po.number ?? "Draft Purchase Order"}
         description={`${po.vendor_name} · dari ${po.pr_number ?? "PR"}`}
         actions={

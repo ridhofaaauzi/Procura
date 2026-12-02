@@ -26,6 +26,10 @@ export function PRDetailPage() {
   return (
     <div>
       <PageHeader
+        breadcrumbs={[
+          { label: "Purchase Request", to: "/purchase-requests" },
+          { label: d.number ?? "Draft" },
+        ]}
         title={d.revision.title}
         description={`${d.number ?? "Draft (belum bernomor)"} · Revision ${d.current_revision_no}`}
         actions={<PRActions pr={d} />}

@@ -49,6 +49,10 @@ function BudgetView({ budget }: { budget: Budget }) {
   return (
     <div>
       <PageHeader
+        breadcrumbs={[
+          { label: "Budget", to: `/budgets?year=${budget.fiscal_year}` },
+          { label: budget.department_name ?? "Seluruh organisasi" },
+        ]}
         title={budget.department_name ?? "Seluruh organisasi"}
         description={`Tahun anggaran ${budget.fiscal_year}`}
         actions={

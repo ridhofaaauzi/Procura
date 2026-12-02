@@ -61,6 +61,10 @@ function DepartmentView({ dept }: { dept: DepartmentDetail }) {
   return (
     <div>
       <PageHeader
+        breadcrumbs={[
+          { label: "Departemen", to: "/departments" },
+          { label: dept.name },
+        ]}
         title={dept.name}
         description={`Kode ${dept.code}`}
         actions={
