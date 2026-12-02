@@ -15,14 +15,18 @@ import (
 // migrationLockID: kunci advisory tetap untuk serialisasi migration.
 const migrationLockID = 727_001
 
-// PoolOptions mengatur batas waktu sisi server agar satu query/transaksi tidak menahan koneksi tanpa batas.
+// PoolOptions mengatur batas koneksi dan waktu sisi server agar satu query/transaksi tidak menahan koneksi tanpa batas.
 type PoolOptions struct {
+	MaxConns         int32         // batas maksimal koneksi pool (default 20)
 	StatementTimeout time.Duration // statement_timeout
 	LockTimeout      time.Duration // lock_timeout (menunggu row lock)
 	IdleInTxTimeout  time.Duration // idle_in_transaction_session_timeout
 }
 
 func (o PoolOptions) withDefaults() PoolOptions {
+	if o.MaxConns <= 0 {
+		o.MaxConns = 20
+	}
 	if o.StatementTimeout <= 0 {
 		o.StatementTimeout = 30 * time.Second
 	}
@@ -45,7 +49,7 @@ func NewPoolWithOptions(ctx context.Context, url string, opts PoolOptions) (*pgx
 	if err != nil {
 		return nil, fmt.Errorf("parse DATABASE_URL: %w", err)
 	}
-	cfg.MaxConns = 20
+	cfg.MaxConns = opts.MaxConns
 	cfg.MaxConnLifetime = time.Hour
 	cfg.MaxConnIdleTime = 30 * time.Minute
 	cfg.HealthCheckPeriod = time.Minute

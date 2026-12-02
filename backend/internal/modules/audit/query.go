@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/procura/procura/backend/internal/platform/auth"
+	"github.com/procura/procura/backend/internal/platform/dbx"
 	"github.com/procura/procura/backend/internal/platform/httpx"
 )
 
@@ -93,7 +94,10 @@ func (s *Service) List(ctx context.Context, orgID string, f Filter) (*Page, erro
 		add("a.entity_id=$%d", f.EntityID)
 	}
 	if f.ActorUserID != "" {
-		add("a.actor_user_id::text=$%d", f.ActorUserID)
+		if !dbx.IsUUID(f.ActorUserID) {
+			return &Page{Items: []Log{}}, nil
+		}
+		add("a.actor_user_id=$%d::uuid", f.ActorUserID)
 	}
 	if f.From != nil {
 		add("a.created_at>=$%d", *f.From)

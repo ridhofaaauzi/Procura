@@ -114,15 +114,19 @@ func NewService(db *pgxpool.Pool) *Service { return &Service{db: db} }
 
 const cols = `q.id, q.purchase_request_id, p.number, r.revision_no, q.vendor_id, v.name, q.reference_no, q.valid_until::text,
 	q.notes, q.status, q.selection_reason, q.selected_at,
-	COALESCE((SELECT SUM(ROUND(i.quantity*qi.unit_price,2)) FROM quotation_items qi
-		JOIN pr_items i ON i.organization_id=qi.organization_id AND i.id=qi.pr_item_id WHERE qi.quotation_id=q.id),0)::text,
-	(SELECT count(*) FROM quotation_items qi WHERE qi.quotation_id=q.id),
+	qagg.total_amount, qagg.item_count,
 	(SELECT count(*) FROM pr_items i WHERE i.revision_id=q.revision_id),
 	q.created_at, q.updated_at`
 const from = ` FROM quotations q
 	JOIN purchase_requests p ON p.organization_id=q.organization_id AND p.id=q.purchase_request_id
 	JOIN pr_revisions r ON r.organization_id=q.organization_id AND r.id=q.revision_id
-	JOIN vendors v ON v.organization_id=q.organization_id AND v.id=q.vendor_id`
+	JOIN vendors v ON v.organization_id=q.organization_id AND v.id=q.vendor_id
+	LEFT JOIN LATERAL (
+		SELECT COALESCE(SUM(ROUND(i.quantity*qi.unit_price,2)),0)::text AS total_amount, count(*) AS item_count
+		FROM quotation_items qi
+		JOIN pr_items i ON i.organization_id=qi.organization_id AND i.id=qi.pr_item_id
+		WHERE qi.quotation_id=q.id
+	) qagg ON true`
 
 func scan(row pgx.Row) (*Quotation, error) {
 	var q Quotation

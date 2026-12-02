@@ -30,6 +30,7 @@ type Config struct {
 	// Hardening HTTP dan database.
 	RequestTimeout       time.Duration // batas waktu per request (context)
 	DBStatementTimeout   time.Duration // statement_timeout PostgreSQL
+	DBMaxConns           int           // batas maksimal koneksi pool PostgreSQL
 	CORSAllowedOrigins   []string      // kosong = CORS nonaktif
 	TrustedProxies       int           // jumlah reverse proxy tepercaya (membaca X-Forwarded-For dari kanan)
 	RateLimitAPIPerMin   int           // per IP untuk seluruh API; 0 = nonaktif
@@ -113,6 +114,7 @@ func Load() (Config, error) {
 		fallback int
 	}{
 		{&cfg.TrustedProxies, "TRUSTED_PROXY_COUNT", 0},
+		{&cfg.DBMaxConns, "DB_MAX_CONNS", 20},
 		{&cfg.RateLimitAPIPerMin, "RATE_LIMIT_API_PER_MINUTE", 600},
 		{&cfg.RateLimitAPIBurst, "RATE_LIMIT_API_BURST", 120},
 		{&cfg.RateLimitAuthPerMin, "RATE_LIMIT_AUTH_PER_MINUTE", 20},

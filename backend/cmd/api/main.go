@@ -50,7 +50,10 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := database.NewPoolWithOptions(ctx, cfg.DatabaseURL, database.PoolOptions{StatementTimeout: cfg.DBStatementTimeout})
+	pool, err := database.NewPoolWithOptions(ctx, cfg.DatabaseURL, database.PoolOptions{
+		MaxConns:         int32(cfg.DBMaxConns),
+		StatementTimeout: cfg.DBStatementTimeout,
+	})
 	if err != nil {
 		return err
 	}

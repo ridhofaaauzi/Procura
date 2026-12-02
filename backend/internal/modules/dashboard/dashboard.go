@@ -132,10 +132,12 @@ func (s *Service) Summary(ctx context.Context, p auth.Principal, year int) (*Sum
 		if err := scanCounts(rows, sum.ByStatus, &sum.Total); err != nil {
 			return nil, err
 		}
+		startUTC := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
+		endUTC := time.Date(year+1, time.January, 1, 0, 0, 0, 0, time.UTC)
 		if err := s.db.QueryRow(ctx, `SELECT COALESCE(SUM(ROUND(i.quantity*i.unit_price,2)),0)::text
 			FROM purchase_orders o JOIN po_items i ON i.organization_id=o.organization_id AND i.purchase_order_id=o.id
-			WHERE o.organization_id=$1 AND o.status='issued' AND EXTRACT(YEAR FROM o.issued_at AT TIME ZONE 'UTC')=$2`,
-			p.OrgID, year).Scan(&sum.IssuedAmount); err != nil {
+			WHERE o.organization_id=$1 AND o.status='issued' AND o.issued_at>=$2 AND o.issued_at<$3`,
+			p.OrgID, startUTC, endUTC).Scan(&sum.IssuedAmount); err != nil {
 			return nil, err
 		}
 		out.PO = sum

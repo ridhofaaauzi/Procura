@@ -139,13 +139,16 @@ type OrderStatus struct {
 
 const cols = `o.id, o.number, o.status, o.purchase_request_id, p.number, r.revision_no, o.vendor_id, v.name, o.quotation_id,
 	o.expected_delivery::text, o.notes,
-	COALESCE((SELECT SUM(ROUND(i.quantity*i.unit_price,2)) FROM po_items i WHERE i.purchase_order_id=o.id),0)::text,
-	(SELECT count(*) FROM po_items i WHERE i.purchase_order_id=o.id),
+	agg.total_amount, agg.item_count,
 	o.issued_at, o.cancelled_at, o.cancel_reason, o.created_at, o.updated_at`
 const from = ` FROM purchase_orders o
 	JOIN purchase_requests p ON p.organization_id=o.organization_id AND p.id=o.purchase_request_id
 	JOIN pr_revisions r ON r.organization_id=o.organization_id AND r.id=o.revision_id
-	JOIN vendors v ON v.organization_id=o.organization_id AND v.id=o.vendor_id`
+	JOIN vendors v ON v.organization_id=o.organization_id AND v.id=o.vendor_id
+	LEFT JOIN LATERAL (
+		SELECT COALESCE(SUM(ROUND(i.quantity*i.unit_price,2)),0)::text AS total_amount, count(*) AS item_count
+		FROM po_items i WHERE i.purchase_order_id=o.id
+	) agg ON true`
 
 func scan(row pgx.Row) (*PO, error) {
 	var o PO

@@ -45,42 +45,58 @@ func Effective(rolePerms, grants, denies []string) map[string]bool {
 	return set
 }
 
-// Resolve memuat permission efektif sebuah membership pada organisasinya.
+// Resolve memuat permission efektif sebuah membership pada organisasinya dalam satu query tunggal.
 func (s *Service) Resolve(ctx context.Context, orgID, membershipID string) (map[string]bool, error) {
-	var roleCode string
-	err := s.db.QueryRow(ctx, `SELECT r.code FROM memberships m JOIN roles r
-		ON r.organization_id=m.organization_id AND r.id=m.role_id
-		WHERE m.id=$1 AND m.organization_id=$2`, membershipID, orgID).Scan(&roleCode)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNotFound
-	}
+	rows, err := s.db.Query(ctx, `WITH member_role AS (
+			SELECT m.id, m.role_id, r.code AS role_code
+			FROM memberships m
+			JOIN roles r ON r.organization_id=m.organization_id AND r.id=m.role_id
+			WHERE m.id=$1 AND m.organization_id=$2
+		)
+		SELECT mr.role_code, perm.code
+		FROM member_role mr
+		LEFT JOIN LATERAL (
+			SELECT p.code FROM permissions p WHERE mr.role_code='owner'
+			UNION
+			SELECT allowed.code FROM (
+				SELECT rp.permission_code AS code
+				FROM role_permissions rp
+				WHERE mr.role_code<>'owner' AND rp.organization_id=$2 AND rp.role_id=mr.role_id
+				UNION
+				SELECT o.permission_code AS code
+				FROM membership_permission_overrides o
+				WHERE mr.role_code<>'owner' AND o.organization_id=$2 AND o.membership_id=mr.id AND o.effect='grant'
+			) allowed
+			WHERE NOT EXISTS (
+				SELECT 1 FROM membership_permission_overrides d
+				WHERE d.organization_id=$2 AND d.membership_id=mr.id AND d.effect='deny' AND d.permission_code=allowed.code
+			)
+		) perm ON true`, membershipID, orgID)
 	if err != nil {
 		return nil, err
 	}
-	if roleCode == "owner" {
-		all, err := s.allPermissions(ctx)
-		if err != nil {
+	defer rows.Close()
+
+	set := map[string]bool{}
+	found := false
+	for rows.Next() {
+		found = true
+		var roleCode string
+		var permCode *string
+		if err := rows.Scan(&roleCode, &permCode); err != nil {
 			return nil, err
 		}
-		return Effective(all, nil, nil), nil
+		if permCode != nil {
+			set[*permCode] = true
+		}
 	}
-	rolePerms, err := s.queryStrings(ctx, `SELECT rp.permission_code FROM memberships m
-		JOIN role_permissions rp ON rp.organization_id=m.organization_id AND rp.role_id=m.role_id
-		WHERE m.id=$1 AND m.organization_id=$2`, membershipID, orgID)
-	if err != nil {
+	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	grants, err := s.queryStrings(ctx, `SELECT permission_code FROM membership_permission_overrides
-		WHERE membership_id=$1 AND organization_id=$2 AND effect='grant'`, membershipID, orgID)
-	if err != nil {
-		return nil, err
+	if !found {
+		return nil, ErrNotFound
 	}
-	denies, err := s.queryStrings(ctx, `SELECT permission_code FROM membership_permission_overrides
-		WHERE membership_id=$1 AND organization_id=$2 AND effect='deny'`, membershipID, orgID)
-	if err != nil {
-		return nil, err
-	}
-	return Effective(rolePerms, grants, denies), nil
+	return set, nil
 }
 
 // Querier dipenuhi pgx.Tx dan *pgxpool.Pool.
