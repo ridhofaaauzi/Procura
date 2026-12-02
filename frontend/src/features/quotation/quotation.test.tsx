@@ -149,4 +149,25 @@ describe("quotation di detail PR", () => {
     const post = calls.find((c) => c.method === "POST" && c.path === "/purchase-requests/p1/quotations");
     expect(post?.body).toEqual({ vendor_id: "va", items: [{ pr_item_id: "i1", unit_price: "14000000" }] });
   });
+
+  it("mengubah quotation berstatus diterima mengirim PATCH dengan harga baru", async () => {
+    const calls = mockApi(["quotation.read", "quotation.manage"]);
+    renderUi();
+    const user = userEvent.setup();
+    const rowA = (await screen.findByText("Vendor A")).closest("tr") as HTMLElement;
+    await user.click(within(rowA).getByRole("button", { name: "Ubah" }));
+    const dialog = await screen.findByRole("dialog");
+    const laptopInput = within(dialog).getByLabelText(/Laptop/);
+    await user.clear(laptopInput);
+    await user.type(laptopInput, "13500000");
+    await user.click(within(dialog).getByRole("button", { name: "Simpan perubahan" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH" && c.path === "/quotations/q1")).toBe(true));
+    const patch = calls.find((c) => c.method === "PATCH" && c.path === "/quotations/q1");
+    expect(patch?.body).toEqual({
+      reference_no: "REF-q1",
+      valid_until: "",
+      notes: "",
+      items: [{ pr_item_id: "i1", unit_price: "13500000" }],
+    });
+  });
 });

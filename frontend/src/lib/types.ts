@@ -194,6 +194,22 @@ export interface Role {
   permissions: string[];
 }
 
+export interface PermissionCatalogItem {
+  code: string;
+  description: string;
+}
+
+export interface MemberPermissionOverride {
+  permission: string;
+  effect: "grant" | "deny";
+}
+
+export interface MemberPermissionsDetail {
+  role: string;
+  effective: string[];
+  overrides: MemberPermissionOverride[];
+}
+
 export interface WorkflowApprover {
   type: "membership" | "department_manager";
   membership_id: string | null;

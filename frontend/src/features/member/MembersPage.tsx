@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { UserPlus } from "lucide-react";
+import { Shield, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +10,8 @@ import { FormDialog } from "@/components/FormDialog";
 import { OptionSelect } from "@/components/OptionSelect";
 import { useAuth } from "@/lib/auth";
 import { PERM } from "@/lib/permissions";
-import type { Role } from "@/lib/types";
+import type { Member, Role } from "@/lib/types";
+import { MemberOverridesDialog } from "./MemberOverridesDialog";
 import { useChangeRole, useInvite, useMembers, useRoles } from "./queries";
 
 const OWNER = "owner";
@@ -26,6 +27,7 @@ export function MembersPage() {
   const roles = useRoles(canManage || can(PERM.MEMBER_INVITE));
   const changeRole = useChangeRole();
   const [inviting, setInviting] = useState(false);
+  const [inspecting, setInspecting] = useState<Member | null>(null);
 
   const rows = members.data ?? [];
   // Owner tidak dapat diubah dan tidak boleh menjadi pilihan; pilihan lain mengikuti role organisasi.
@@ -65,6 +67,7 @@ export function MembersPage() {
                 <TableHead>Email</TableHead>
                 <TableHead>Role</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead className="w-1" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -93,6 +96,11 @@ export function MembersPage() {
                     <TableCell>
                       <StatusBadge status={m.status === "active" ? "approved" : "cancelled"} label={m.status === "active" ? "Aktif" : m.status} />
                     </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <Button size="sm" variant="outline" onClick={() => setInspecting(m)}>
+                        <Shield className="size-3.5" /> Permission
+                      </Button>
+                    </TableCell>
                   </TableRow>
                 );
               })}
@@ -101,6 +109,7 @@ export function MembersPage() {
         </div>
       )}
       {inviting && <InviteDialog roles={assignable} onClose={() => setInviting(false)} />}
+      {inspecting && <MemberOverridesDialog member={inspecting} canManage={canManage && inspecting.membership_id !== myMembership} onClose={() => setInspecting(null)} />}
     </div>
   );
 }

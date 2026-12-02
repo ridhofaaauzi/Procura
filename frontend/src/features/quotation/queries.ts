@@ -34,10 +34,25 @@ export interface CreateQuotationInput {
   items: { pr_item_id: string; unit_price: string }[];
 }
 
+export interface UpdateQuotationInput {
+  reference_no?: string;
+  valid_until?: string;
+  notes?: string;
+  items?: { pr_item_id: string; unit_price: string }[];
+}
+
 export function useCreateQuotation(prId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: CreateQuotationInput) => api<QuotationDetail>(`/purchase-requests/${prId}/quotations`, { body: input }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: quotationKeys.all }),
+  });
+}
+
+export function useUpdateQuotation(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateQuotationInput) => api<QuotationDetail>(`/quotations/${id}`, { method: "PATCH", body: input }),
     onSuccess: () => qc.invalidateQueries({ queryKey: quotationKeys.all }),
   });
 }

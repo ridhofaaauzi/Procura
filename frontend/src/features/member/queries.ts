@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import type { Member, Role } from "@/lib/types";
+import type { Member, MemberPermissionsDetail, PermissionCatalogItem, Role } from "@/lib/types";
 
 export const memberKeys = {
   all: ["members"] as const,
   list: () => [...memberKeys.all, "list"] as const,
   roles: () => [...memberKeys.all, "roles"] as const,
+  permissions: () => [...memberKeys.all, "permissions"] as const,
+  memberPermissions: (membershipId: string) => [...memberKeys.all, "permissions", membershipId] as const,
 };
 
 // Daftar anggota organisasi (butuh member.read). Dipakai untuk memilih manajer departemen dan approver.
@@ -24,6 +26,49 @@ export function useRoles(enabled = true) {
     queryFn: ({ signal }) => api<Role[]>("/roles", { signal }),
     staleTime: 5 * 60_000,
     enabled,
+  });
+}
+
+export function usePermissionCatalog(enabled = true) {
+  return useQuery({
+    queryKey: memberKeys.permissions(),
+    queryFn: ({ signal }) => api<PermissionCatalogItem[]>("/permissions", { signal }),
+    staleTime: 10 * 60_000,
+    enabled,
+  });
+}
+
+export function useMemberPermissions(membershipId: string, enabled = true) {
+  return useQuery({
+    queryKey: memberKeys.memberPermissions(membershipId),
+    queryFn: ({ signal }) => api<MemberPermissionsDetail>(`/members/${membershipId}/permissions`, { signal }),
+    enabled: Boolean(membershipId) && enabled,
+  });
+}
+
+export function useSetMemberOverride(membershipId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ permission, effect }: { permission: string; effect: "grant" | "deny" }) =>
+      api<void>(`/members/${membershipId}/overrides/${encodeURIComponent(permission)}`, { method: "PUT", body: { effect } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: memberKeys.memberPermissions(membershipId) }),
+  });
+}
+
+export function useRemoveMemberOverride(membershipId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (permission: string) => api<void>(`/members/${membershipId}/overrides/${encodeURIComponent(permission)}`, { method: "DELETE" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: memberKeys.memberPermissions(membershipId) }),
+  });
+}
+
+export function useUpdateRolePermissions() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ roleId, permissions }: { roleId: string; permissions: string[] }) =>
+      api<void>(`/roles/${roleId}/permissions`, { method: "PUT", body: { permissions } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: memberKeys.all }),
   });
 }
 
