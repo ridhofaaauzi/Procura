@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, ShieldCheck, Trash2, UserCheck, X } from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FieldError } from "@/components/common";
@@ -29,7 +30,7 @@ export function WorkflowEditorDialog({ departmentId, title, initial, members, on
   const valid = stages.length > 0 && errors.every((e) => !e);
   const label = (id: string) => (id === MANAGER ? "Manajer departemen" : (members.find((m) => m.membership_id === id)?.full_name ?? "Anggota tidak dikenal"));
   const options = [
-    { value: MANAGER, label: "Manajer departemen (diresolusi saat PR diajukan)" },
+    { value: MANAGER, label: "Manajer departemen (diresolusi otomatis saat PR diajukan)" },
     ...members.filter((m) => m.status === "active").map((m) => ({ value: m.membership_id, label: `${m.full_name} (${m.email})` })),
   ];
 
@@ -40,7 +41,7 @@ export function WorkflowEditorDialog({ departmentId, title, initial, members, on
       open
       onOpenChange={(o) => !o && onClose()}
       title={title}
-      description="Tahap berjalan berurutan. Semua approver dalam satu tahap wajib menyetujui. Approver harus memegang izin pr.approve; pemohon tidak pernah menjadi approver PR-nya sendiri."
+      description="Susun tahap persetujuan dari atas ke bawah. Semua approver dalam satu tahap wajib menyetujui dan harus memiliki izin pr.approve."
       submitLabel="Simpan workflow"
       canSubmit={valid}
       onSubmit={async () => {
@@ -48,14 +49,47 @@ export function WorkflowEditorDialog({ departmentId, title, initial, members, on
         toast.success("Workflow disimpan");
       }}
     >
-      <div className="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
+      <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1">
         {stages.map((s, i) => (
-          <fieldset key={s.key} className="space-y-2 rounded-md border p-3">
-            <legend className="px-1 text-sm font-medium">Tahap {i + 1}</legend>
-            <div className="flex items-center gap-1">
+          <div key={s.key}>
+            <div className="space-y-3 rounded-xl border bg-muted/20 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                    {i + 1}
+                  </span>
+                  <span className="text-sm font-semibold">Tahap {i + 1}</span>
+                  {s.approvers.length > 1 && (
+                    <Badge variant="secondary" className="text-[10px]">
+                      Paralel · semua wajib setuju
+                    </Badge>
+                  )}
+                </div>
+                <div className="flex items-center gap-0.5">
+                  <Button type="button" variant="ghost" size="icon" className="size-7" aria-label={`Naikkan tahap ${i + 1}`} disabled={i === 0} onClick={() => setStages(moveStage(stages, i, i - 1))}>
+                    <ArrowUp className="size-3.5" />
+                  </Button>
+                  <Button type="button" variant="ghost" size="icon" className="size-7" aria-label={`Turunkan tahap ${i + 1}`} disabled={i === stages.length - 1} onClick={() => setStages(moveStage(stages, i, i + 1))}>
+                    <ArrowDown className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-7 text-muted-foreground hover:text-destructive"
+                    aria-label={`Hapus tahap ${i + 1}`}
+                    disabled={stages.length === 1}
+                    onClick={() => setStages(stages.filter((x) => x.key !== s.key))}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </div>
+              </div>
+
               <Input
                 aria-label={`Nama tahap ${i + 1}`}
                 placeholder="Nama tahap, mis. Persetujuan Atasan"
+                className="bg-background"
                 value={s.name}
                 maxLength={100}
                 onChange={(e) => {
@@ -63,51 +97,63 @@ export function WorkflowEditorDialog({ departmentId, title, initial, members, on
                   setTouched(true);
                 }}
               />
-              <Button type="button" variant="ghost" size="icon" aria-label={`Naikkan tahap ${i + 1}`} disabled={i === 0} onClick={() => setStages(moveStage(stages, i, i - 1))}>
-                <ArrowUp className="size-4" />
-              </Button>
-              <Button type="button" variant="ghost" size="icon" aria-label={`Turunkan tahap ${i + 1}`} disabled={i === stages.length - 1} onClick={() => setStages(moveStage(stages, i, i + 1))}>
-                <ArrowDown className="size-4" />
-              </Button>
-              <Button type="button" variant="ghost" size="icon" aria-label={`Hapus tahap ${i + 1}`} disabled={stages.length === 1} onClick={() => setStages(stages.filter((x) => x.key !== s.key))}>
-                <Trash2 className="size-4" />
-              </Button>
+
+              {s.approvers.length > 0 && (
+                <ul className="flex flex-wrap gap-1.5" aria-label={`Approver tahap ${i + 1}`}>
+                  {s.approvers.map((a) => {
+                    const isMgr = a === MANAGER;
+                    return (
+                      <li
+                        key={a}
+                        className={
+                          isMgr
+                            ? "inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary"
+                            : "inline-flex items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-xs font-medium"
+                        }
+                      >
+                        {isMgr ? <ShieldCheck className="size-3 shrink-0" aria-hidden="true" /> : <UserCheck className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
+                        {label(a)}
+                        <button
+                          type="button"
+                          aria-label={`Hapus ${label(a)} dari tahap ${i + 1}`}
+                          className="rounded-full p-0.5 hover:bg-muted"
+                          onClick={() => patchStage(s.key, { approvers: s.approvers.filter((x) => x !== a) })}
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              <OptionSelect
+                ariaLabel={`Tambah approver tahap ${i + 1}`}
+                className="bg-background"
+                value=""
+                placeholder={s.approvers.length >= MAX_APPROVERS ? "Batas maksimal approver tercapai" : "Tambah approver..."}
+                options={options.filter((o) => !s.approvers.includes(o.value))}
+                disabled={s.approvers.length >= MAX_APPROVERS}
+                onChange={(v) => {
+                  if (v) {
+                    patchStage(s.key, { approvers: [...s.approvers, v] });
+                    setTouched(true);
+                  }
+                }}
+              />
+              {touched && <FieldError message={errors[i]} />}
             </div>
 
-            <ul className="flex flex-wrap gap-1" aria-label={`Approver tahap ${i + 1}`}>
-              {s.approvers.map((a) => (
-                <li key={a} className="flex items-center gap-1 rounded-full border bg-muted px-2 py-0.5 text-sm">
-                  {label(a)}
-                  <button
-                    type="button"
-                    aria-label={`Hapus ${label(a)} dari tahap ${i + 1}`}
-                    className="rounded-full hover:bg-background"
-                    onClick={() => patchStage(s.key, { approvers: s.approvers.filter((x) => x !== a) })}
-                  >
-                    <X className="size-3" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <OptionSelect
-              ariaLabel={`Tambah approver tahap ${i + 1}`}
-              value=""
-              placeholder="Tambah approver..."
-              options={options.filter((o) => !s.approvers.includes(o.value))}
-              disabled={s.approvers.length >= MAX_APPROVERS}
-              onChange={(v) => {
-                if (v) {
-                  patchStage(s.key, { approvers: [...s.approvers, v] });
-                  setTouched(true);
-                }
-              }}
-            />
-            {touched && <FieldError message={errors[i]} />}
-          </fieldset>
+            {i < stages.length - 1 && (
+              <div className="flex justify-center py-1 text-muted-foreground/60" aria-hidden="true">
+                <ArrowDown className="size-4" />
+              </div>
+            )}
+          </div>
         ))}
       </div>
       <Button type="button" variant="outline" size="sm" disabled={stages.length >= MAX_STAGES} onClick={() => setStages([...stages, newStage()])}>
-        <Plus className="size-4" /> Tambah tahap
+        <Plus className="size-4" /> Tambah tahap ({stages.length}/{MAX_STAGES})
       </Button>
     </FormDialog>
   );
