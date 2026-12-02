@@ -72,12 +72,11 @@ const APPROVED_CANCEL_DESCRIPTION =
 // Tombol aksi ditentukan oleh status dari server + peran pemanggil. Menyembunyikan tombol bukan kontrol
 // keamanan: backend tetap menolak aksi yang tidak sah (dan UI menampilkan penolakannya di dalam dialog).
 export function PRActions({ pr }: { pr: PRDetail }) {
-  const { me, can } = useAuth();
+  const { activeMembership, can } = useAuth();
   const [action, setAction] = useState<PRAction | null>(null);
   const run = usePRAction(pr.id);
 
-  const myMembership = me?.memberships.find((m) => m.organization_id === me.active_organization_id)?.membership_id;
-  const isOwner = pr.requester_membership_id === myMembership && canAny(can, ACCESS.prCreate);
+  const isOwner = pr.requester_membership_id === activeMembership?.membership_id && canAny(can, ACCESS.prCreate);
   const task = useMyApprovalTask(pr.id, canAny(can, ACCESS.approve) && pr.status === "in_approval");
   const canDecide = task.data === true;
 

@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Building2, LogOut, Menu, Moon, Sun } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { BrandLogo } from "@/components/BrandLogo";
+import { errorMessage } from "@/components/common";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { OptionSelect } from "@/components/OptionSelect";
 import { useAuth } from "@/lib/auth";
 import { NAV_ITEMS, groupNav } from "@/lib/navigation";
 import { canAny } from "@/lib/permissions";
@@ -52,13 +55,30 @@ function ThemeToggle() {
 
 // Isi navigasi dipakai bersama oleh sidebar desktop dan menu geser (Sheet) di layar kecil.
 function SidebarContent({ onNavigate }: NavProps) {
-  const { me, can, logout, activeRole } = useAuth();
+  const { me, can, logout, activeMembership, activeRole, switchOrganization } = useAuth();
+  const [switchingOrg, setSwitchingOrg] = useState(false);
   const navigate = useNavigate();
-  const org = me?.memberships.find((m) => m.organization_id === me.active_organization_id);
+  const org = activeMembership;
+  const memberships = me?.memberships ?? [];
 
   const unreadCount = useUnreadCount().data ?? 0;
   const groups = groupNav(NAV_ITEMS.filter((n) => canAny(can, n.access)));
   const roleLabel = activeRole ? (ROLE_LABEL[activeRole] ?? activeRole) : "";
+
+  async function onSwitchOrg(orgId: string) {
+    if (!orgId || orgId === org?.organization_id || switchingOrg) return;
+    setSwitchingOrg(true);
+    try {
+      await switchOrganization(orgId);
+      onNavigate?.();
+      navigate("/dashboard", { replace: true });
+      toast.success("Organisasi aktif diganti");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setSwitchingOrg(false);
+    }
+  }
 
   return (
     <div className="flex h-full flex-col">
@@ -67,14 +87,27 @@ function SidebarContent({ onNavigate }: NavProps) {
           <BrandLogo />
           <ThemeToggle />
         </div>
-        {org?.organization_name && (
-          <div
-            className="mt-2.5 flex items-center gap-1.5 rounded-md bg-muted/70 px-2.5 py-1.5 text-xs font-medium text-muted-foreground"
-            title={org.organization_name}
-          >
-            <Building2 className="size-3.5 shrink-0" />
-            <span className="truncate">{org.organization_name}</span>
+        {memberships.length > 1 && org ? (
+          <div className="mt-2.5">
+            <OptionSelect
+              ariaLabel="Organisasi aktif"
+              className="h-8 w-full text-xs"
+              value={org.organization_id}
+              onChange={(v) => void onSwitchOrg(v)}
+              disabled={switchingOrg}
+              options={memberships.map((m) => ({ value: m.organization_id, label: m.organization_name }))}
+            />
           </div>
+        ) : (
+          org?.organization_name && (
+            <div
+              className="mt-2.5 flex items-center gap-1.5 rounded-md bg-muted/70 px-2.5 py-1.5 text-xs font-medium text-muted-foreground"
+              title={org.organization_name}
+            >
+              <Building2 className="size-3.5 shrink-0" />
+              <span className="truncate">{org.organization_name}</span>
+            </div>
+          )
         )}
       </div>
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Navigasi utama">

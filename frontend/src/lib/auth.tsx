@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, hasStoredRefresh, refreshSession, setSession, setSessionLostHandler } from "./api";
-import type { Me, Session } from "./types";
+import type { Me, Membership, Session } from "./types";
 
 type Status = "loading" | "anonymous" | "authenticated";
 
@@ -9,11 +9,13 @@ interface AuthValue {
   status: Status;
   me: Me | null;
   permissions: ReadonlySet<string>;
+  activeMembership: Membership | null;
   activeRole: string | null;
   can: (permission: string) => boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (input: { email: string; password: string; full_name: string; organization_name: string }) => Promise<void>;
   acceptInvitation: (input: { token: string; password: string; full_name: string }) => Promise<void>;
+  switchOrganization: (organizationId: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -103,11 +105,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<AuthValue>(() => {
-    const active = me?.memberships.find((m) => m.organization_id === me.active_organization_id);
+    const active = me?.memberships.find((m) => m.organization_id === me.active_organization_id) ?? null;
     return {
       status,
       me,
       permissions,
+      activeMembership: active,
       activeRole: active?.role ?? null,
       can: (p) => permissions.has(p),
       login: async (email, password) => {
@@ -118,6 +121,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       acceptInvitation: async (input) => {
         await startSession(await api<Session>("/invitations/accept", { body: input, auth: false }));
+      },
+      switchOrganization: async (organizationId) => {
+        const rt = sessionStorage.getItem("procura.refresh");
+        if (!rt) throw new Error("Sesi tidak ditemukan; silakan masuk kembali.");
+        const next = await api<Session>("/auth/switch-org", {
+          body: { refresh_token: rt, organization_id: organizationId },
+          auth: false,
+        });
+        await startSession(next);
       },
       logout: async () => {
         const rt = sessionStorage.getItem("procura.refresh");

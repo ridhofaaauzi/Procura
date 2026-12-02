@@ -15,14 +15,13 @@ import { usePRDetail } from "./queries";
 
 export function PRDetailPage() {
   const { id = "" } = useParams();
-  const { me, can } = useAuth();
+  const { activeMembership, can } = useAuth();
   const pr = usePRDetail(id);
 
   if (pr.isPending) return <ListSkeleton rows={6} />;
   if (pr.isError) return <ErrorState error={pr.error} onRetry={() => pr.refetch()} />;
   const d = pr.data;
-  const myMembership = me?.memberships.find((m) => m.organization_id === me.active_organization_id)?.membership_id;
-  const canEditAttachments = d.status === "draft" && d.requester_membership_id === myMembership && canAny(can, ACCESS.prCreate);
+  const canEditAttachments = d.status === "draft" && d.requester_membership_id === activeMembership?.membership_id && canAny(can, ACCESS.prCreate);
 
   return (
     <div>

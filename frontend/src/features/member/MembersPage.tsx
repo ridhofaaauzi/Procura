@@ -21,7 +21,7 @@ const roleOptions = (roles: readonly Role[]) => roles.map((r) => ({ value: r.cod
 const roleName = (roles: readonly Role[] | undefined, code: string) => roles?.find((r) => r.code === code)?.name ?? code;
 
 export function MembersPage() {
-  const { can, me } = useAuth();
+  const { can, activeMembership } = useAuth();
   const members = useMembers();
   const canManage = can(PERM.MEMBER_MANAGE);
   const roles = useRoles(canManage || can(PERM.MEMBER_INVITE));
@@ -32,7 +32,7 @@ export function MembersPage() {
   const rows = members.data ?? [];
   // Owner tidak dapat diubah dan tidak boleh menjadi pilihan; pilihan lain mengikuti role organisasi.
   const assignable = (roles.data ?? []).filter((r) => r.code !== OWNER);
-  const myMembership = me?.memberships.find((m) => m.organization_id === me.active_organization_id)?.membership_id;
+  const myMembership = activeMembership?.membership_id;
 
   return (
     <div>

@@ -51,6 +51,7 @@ function mockApi(permissions: string[]) {
         return json(200, { items: [quotation("q1", "Vendor A", "received"), quotation("q2", "Vendor B", "selected"), quotation("q3", "Vendor C", "withdrawn")] });
       if (path === "/purchase-requests/p1/quotations") return json(201, {});
       if (path === "/vendors") return json(200, { items: [{ id: "va", code: "VA", name: "Vendor A", status: "active" }] });
+      if (path.endsWith("/attachments")) return json(200, { items: [] });
       if (path.startsWith("/quotations/") && (init?.method ?? "GET") === "GET")
         return json(200, { ...quotation("q1", "Vendor A", "received"), items: [{ pr_item_id: "i1", line_no: 1, description: "Laptop", quantity: "2", unit: "unit", estimated_unit_price: "15000000", unit_price: "14000000", line_total: "28000000", notes: null }] });
       return json(200, {});

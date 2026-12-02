@@ -13,5 +13,23 @@ export default defineConfig({
     port: 5173,
     proxy: { "/api": apiTarget, "/healthz": apiTarget },
   },
-  test: { environment: "jsdom", setupFiles: ["./src/test-setup.ts"], globals: false, testTimeout: 20_000 },
+  build: {
+    rollupOptions: {
+      output: {
+        // Pisahkan pustaka inti agar cache browser tetap efektif saat kode aplikasi berubah.
+        manualChunks: {
+          "react-vendor": ["react", "react-dom", "react-router-dom"],
+          "query-vendor": ["@tanstack/react-query"],
+          "ui-vendor": ["radix-ui", "lucide-react", "sonner"],
+        },
+      },
+    },
+  },
+  test: {
+    environment: "jsdom",
+    isolate: false,
+    setupFiles: ["./src/test-setup.ts"],
+    globals: false,
+    testTimeout: 20_000,
+  },
 });
