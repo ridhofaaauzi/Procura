@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState, ErrorState, ListSkeleton, PageHeader, StatusBadge } from "@/components/common";
+import { ExportButton } from "@/components/ExportButton";
 import { useAuth } from "@/lib/auth";
 import { formatDate, formatRupiah, PR_STATUS_LABEL } from "@/lib/format";
 import { ACCESS, PERM, canAny } from "@/lib/permissions";
@@ -54,13 +55,20 @@ export function PRListPage() {
         title="Purchase Request"
         description="Pengajuan kebutuhan pengadaan beserta status approval-nya."
         actions={
-          canAny(can, ACCESS.prCreate) && (
-            <Button asChild>
-              <Link to="/purchase-requests/new">
-                <Plus className="size-4" /> Buat PR
-              </Link>
-            </Button>
-          )
+          <>
+            <ExportButton
+              path="/purchase-requests/export.csv"
+              query={{ status, q, mine: mine || undefined }}
+              fallbackName="purchase-requests.csv"
+            />
+            {canAny(can, ACCESS.prCreate) && (
+              <Button asChild>
+                <Link to="/purchase-requests/new">
+                  <Plus className="size-4" /> Buat PR
+                </Link>
+              </Button>
+            )}
+          </>
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">

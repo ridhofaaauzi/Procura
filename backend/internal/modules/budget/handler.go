@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -29,6 +30,7 @@ func (h *Handler) Mount(r chi.Router, authn func(http.Handler) http.Handler, req
 		pr.With(require("budget.read")).Get("/budgets", h.list)
 		pr.With(require("budget.read")).Get("/budgets/{id}", h.get)
 		pr.With(require("budget.read")).Get("/budgets/{id}/transactions", h.transactions)
+		pr.With(require("budget.read")).Get("/budgets/{id}/transactions/export.csv", h.exportTransactions)
 		pr.With(require("budget.manage")).Post("/budgets", h.create)
 		pr.With(require("budget.manage")).Patch("/budgets/{id}", h.update)
 	})
@@ -110,6 +112,8 @@ func (h *Handler) respond(w http.ResponseWriter, r *http.Request, status int, v 
 
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, httpx.ErrTooManyRows):
+		httpx.Error(w, r, http.StatusUnprocessableEntity, "export_too_large", err.Error())
 	case errors.Is(err, ErrNotFound):
 		httpx.Error(w, r, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, ErrInvalidInput), errors.Is(err, ErrBelowCommitments):
@@ -119,4 +123,24 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		httpx.Internal(w, r, h.log, "budget_error", err)
 	}
+}
+
+// exportTransactions: unduhan CSV seluruh ledger satu budget (budget.read). Dicatat di audit trail.
+func (h *Handler) exportTransactions(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	id := chi.URLParam(r, "id")
+	items, err := h.svc.ExportTransactions(r.Context(), p.OrgID, id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if err := h.svc.RecordExport(r.Context(), p, id, len(items)); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	short := id
+	if len(short) > 8 {
+		short = short[:8]
+	}
+	httpx.WriteCSV(w, "budget-"+short+"-ledger-"+time.Now().UTC().Format("2006-01-02")+".csv", CSVHeader(), CSVRows(items))
 }

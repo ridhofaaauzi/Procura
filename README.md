@@ -70,7 +70,7 @@ Daftar mendukung `status`, `q` (cari nama/kode, vendor juga NPWP), `limit` (maks
 | Method | Path | Permission |
 |---|---|---|
 | GET | `/budgets` (filter `fiscal_year`, `department_id`; `limit`, `cursor`), `/budgets/{id}` | `budget.read` |
-| GET | `/budgets/{id}/transactions` (ledger, terbaru dulu) | `budget.read` |
+| GET | `/budgets/{id}/transactions` (ledger, terbaru dulu), `/budgets/{id}/transactions/export.csv` (export CSV, maks 20.000 baris) | `budget.read` |
 | POST | `/budgets` (`fiscal_year`, `department_id` atau null untuk budget organisasi, `amount`) | `budget.manage` |
 | PATCH | `/budgets/{id}` (`amount`; tidak boleh di bawah reserved + terpakai) | `budget.manage` |
 
@@ -79,7 +79,7 @@ Nominal dikirim sebagai angka atau string desimal (maks 2 desimal) dan dibalas s
 ## Purchase Request (`/api/v1`, semua butuh Bearer)
 | Method | Path | Permission |
 |---|---|---|
-| GET | `/purchase-requests` (`status`, `department_id`, `mine`, `q`, `limit`, `cursor`) | `pr.read` atau `pr.read_all` |
+| GET | `/purchase-requests` (`status`, `department_id`, `mine`, `q`, `limit`, `cursor`), `/purchase-requests/export.csv` (filter sama, maks 20.000 baris) | `pr.read` atau `pr.read_all` |
 | GET | `/purchase-requests/{id}`, `/{id}/revisions/{no}`, `/{id}/timeline` | `pr.read` atau `pr.read_all` |
 | POST | `/purchase-requests` (`department_id`, `title`, opsional `justification`, `needed_by`, `items`) | `pr.create` |
 | PATCH | `/purchase-requests/{id}` (hanya draft) | `pr.create` |
@@ -118,7 +118,7 @@ Quotation terikat pada satu revision PR (composite FK menjamin item dan revision
 |---|---|---|
 | POST | `/purchase-requests/{id}/purchase-orders` (`vendor_id`, `items:[{pr_item_id, quantity, unit_price}]`, opsional `quotation_id`, `expected_delivery`, `notes`) | `po.manage` |
 | GET | `/purchase-requests/{id}/purchase-orders`, `/purchase-requests/{id}/order-status` (kuantitas dipesan dan sisa per item) | `po.read` |
-| GET | `/purchase-orders` (`status`, `vendor_id`, `purchase_request_id`, `q`, `limit`, `cursor`), `/purchase-orders/{id}` | `po.read` |
+| GET | `/purchase-orders` (`status`, `vendor_id`, `purchase_request_id`, `q`, `limit`, `cursor`), `/purchase-orders/export.csv` (filter sama, maks 20.000 baris), `/purchase-orders/{id}` | `po.read` |
 | PATCH | `/purchase-orders/{id}` (hanya draft; `items` mengganti seluruh baris) | `po.manage` |
 | POST | `/purchase-orders/{id}/issue`, `/purchase-orders/{id}/cancel` (`reason` wajib) | `po.manage` |
 
@@ -165,9 +165,9 @@ React + TypeScript + Vite, Tailwind CSS v4 + shadcn/ui, React Router, TanStack Q
 - Produksi: nginx menyajikan SPA (fallback `index.html`) dan meneruskan `/api/` ke host `api:8080`.
 - Struktur: `src/features/<domain>/` (halaman, `keys.ts` key factory, `queries.ts` hook TanStack Query, komponen), `src/lib/` (API client, auth, permission, navigasi), `src/components/` (UI bersama + shadcn). Menu dan rute memakai satu tabel permission (`lib/permissions.ts`, `lib/navigation.ts`); halaman dimuat lazy per rute; filter daftar PR disimpan di URL dengan debounce pencarian.
 - Ketahanan: error boundary per halaman, tampilan 403/404/gangguan server, timeout 30 detik dan pembatalan request (AbortSignal) pada setiap query, retry hanya untuk jaringan/5xx, tujuan redirect login divalidasi (anti open redirect), permission dimuat ulang saat tab aktif kembali, navigasi mobile lewat menu geser.
-- Kualitas: `npm run lint` (ESLint 9 + typescript-eslint, react-hooks, jsx-a11y; komponen `ui/` hasil shadcn dikecualikan), `npm run typecheck`, `npm test` (56 tes: klien API, sesi/logout/cache, routing dan permission, dialog aksi, filter URL), semuanya di CI. ESLint ditahan di v9 karena `eslint-plugin-jsx-a11y` belum mendukung v10.
+- Kualitas: `npm run lint` (ESLint 9 + typescript-eslint, react-hooks, jsx-a11y; komponen `ui/` hasil shadcn dikecualikan), `npm run typecheck`, `npm test` (115 tes: klien API, sesi/logout/cache, routing dan permission, dialog aksi, filter URL, export CSV, dashboard, quotation, PO), semuanya di CI. ESLint ditahan di v9 karena `eslint-plugin-jsx-a11y` belum mendukung v10.
 - `npx shadcn add ...` menambahkan paket `cn` dan impor `from "cn"`; setelah menambah komponen, ganti ke `@/lib/utils` dan jalankan `npm uninstall cn` agar hanya ada satu implementasi.
-- Belum: ubah quotation yang sudah dicatat, override permission per anggota, pengelolaan role, dan dashboard.
+- Belum: ubah quotation yang sudah dicatat, override permission per anggota, pengelolaan role, dan attachment dokumen (TBD-09).
 
 ## Status
-Foundation, Identity, Authorization, Audit Trail, Departemen, Vendor, dan Budget (termasuk reservation atomik) selesai. Purchase Request (draft, item, submit, cancel) selesai. Workflow approval (sequential/parallel, reject, pengajuan ulang, reservation budget saat approval akhir) selesai. Quotation (catat, pilih satu per revision, withdraw) selesai. Purchase Order (multi-PO dari satu PR, kuantitas kumulatif, konsumsi budget) selesai; backend untuk alur PR sampai PO lengkap. Notifikasi (in-app + email via outbox) selesai; seluruh modul backend MVP sudah ada. Berikutnya: frontend (dashboard, approval inbox, pusat notifikasi), dashboard/reporting dasar (P1), lalu hardening (rate limiting, backup/restore, CI; PRD bagian 11.1) penutupan open question TBD-09/10/12. Skema bisnis menunggu validasi Physical Database Schema; open question di PRD bagian 12.2 (TBD-01 sampai 08 dan 11 sudah diputuskan; sisa TBD-09, 10, 12).
+Foundation, Identity, Authorization, Audit Trail, Departemen, Vendor, dan Budget (termasuk reservation atomik) selesai. Purchase Request (draft, item, submit, cancel) selesai. Workflow approval (sequential/parallel, reject, pengajuan ulang, reservation budget saat approval akhir) selesai. Quotation (catat, pilih satu per revision, withdraw) selesai. Purchase Order (multi-PO dari satu PR, kuantitas kumulatif, konsumsi budget) selesai. Notifikasi (in-app + email via outbox), Dashboard agregat, hardening keamanan, operasional backup/restore, CI, dan Export CSV PR/PO/ledger budget (TBD-12, dengan proteksi formula injection, BOM UTF-8, dan audit `pr.export|po.export|budget.export`) selesai. Seluruh open question di PRD bagian 12.2 (`TBD-01` sampai `TBD-12`) sudah diputuskan (TBD-10: RPO 24 jam, RTO 4 jam, availability 99,5%, p95 baca < 500 ms); tersisa implementasi **TBD-09** (attachment: PDF/JPG/PNG, 10 MB, maks 10 file per dokumen pada PR, Quotation, PO).

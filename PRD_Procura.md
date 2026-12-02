@@ -504,12 +504,20 @@ melebihi reservation PR (tanpa toleransi persentase per item); PO terbit tidak d
 membuat PO baru. PO
 ## PO
 TBD-08 [DIPUTUSKAN 28 Nov 2026] Apa aturan penomoran PR dan PO per organisasi/tahun? Keputusan: format PR-2026-00001 dan PO-2026-00001, urutan per organisasi per tahun, dengan counter ber-row-lock agar aman dari request bersamaan. Document numbering
-TBD-09Apa batas ukuran file, tipe attachment, dan retensi dokumen?Attachment
-TBD-10Apa target SLA performa, availability, RPO, dan RTO?Operations
+TBD-09 [DIPUTUSKAN 1 Des 2026] Apa batas ukuran file, tipe attachment, dan retensi dokumen? Keputusan: attachment masuk MVP pada
+Purchase Request, Quotation, dan Purchase Order. Batas 10 MB per file dan maksimal 10 file per dokumen; tipe PDF, JPG, dan PNG
+(diperiksa dari isi file, bukan hanya ekstensi; Office tidak diizinkan pada tahap awal). Akses mengikuti hak baca dokumen induk
+dan isolasi tenant. Retensi mengikuti dokumen induk dan tidak ada penghapusan otomatis. Backup wajib mencakup file. Attachment
+
+TBD-10 [DIPUTUSKAN 1 Des 2026] Apa target SLA performa, availability, RPO, dan RTO? Keputusan (target awal, dapat diperketat saat
+infrastruktur berkembang): RPO 24 jam, RTO 4 jam, availability 99,5% per bulan, p95 waktu respons API < 500 ms untuk endpoint baca.
+RPO yang lebih kecil memerlukan WAL archiving/PITR dan lebih dari satu instance API. Operations
 TBD-11 [DIPUTUSKAN 28 Nov dan 1 Des 2026] Apa status lengkap untuk PR, PO, invitation, dan vendor? Keputusan PR: Draft, In Approval, Approved, Rejected, Cancelled; pengajuan ulang membuat revision/approval cycle baru yang kembali ke In Approval (bukan status sendiri). PO: Draft, Issued, Cancelled. Vendor: Active, Inactive, Blocked. Invitation: Pending, Accepted, Revoked, Expired. Workflow
-TBD-12Apakah laporan/export termasuk MVP dan format apa yang dibutuhkan?Reporting
-Open questions di atas tidak menghalangi penyusunan fondasi dan modul yang sudah memiliki keputusan final, tetapi perlu
-ditutup sebelum fitur terkait dinyatakan production-ready.
+TBD-12 [DIPUTUSKAN 1 Des 2026] Apakah laporan/export termasuk MVP dan format apa yang dibutuhkan? Keputusan: MVP menyediakan export
+CSV untuk daftar PR, daftar PO, dan transaksi budget, mengikuti filter dan hak baca pengguna. Laporan ringkas per departemen/vendor
+dan laporan terjadwal tidak masuk MVP. Reporting
+Seluruh open question (TBD-01 sampai TBD-12) telah diputuskan per 1 Des 2026. Keputusan TBD-12 (export CSV) telah diimplementasikan;
+keputusan TBD-09 (attachment) masih perlu diimplementasikan sebelum fitur terkait dinyatakan production-ready.
 ## 13. Glossary
 IstilahDefinisi
 TenantOrganisasi yang menggunakan Procura sebagai ruang data terisolasi.

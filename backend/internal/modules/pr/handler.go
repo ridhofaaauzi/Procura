@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -28,6 +29,7 @@ func (h *Handler) Mount(r chi.Router, authn func(http.Handler) http.Handler, req
 		pr.Use(authn)
 		read := requireAny("pr.read", "pr.read_all", "pr.approve")
 		pr.With(read).Get("/purchase-requests", h.list)
+		pr.With(read).Get("/purchase-requests/export.csv", h.export) // statis: didahulukan chi atas /{id}
 		pr.With(read).Get("/purchase-requests/{id}", h.get)
 		pr.With(read).Get("/purchase-requests/{id}/revisions/{no}", h.revision)
 		pr.With(read).Get("/purchase-requests/{id}/timeline", h.timeline)
@@ -42,24 +44,31 @@ func (h *Handler) Mount(r chi.Router, authn func(http.Handler) http.Handler, req
 	})
 }
 
-func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
-	p, _ := auth.PrincipalFrom(r.Context())
+func (h *Handler) filterFrom(r *http.Request) (Filter, error) {
 	qv := r.URL.Query()
 	f := Filter{Status: qv.Get("status"), DepartmentID: qv.Get("department_id"), Q: qv.Get("q"), Cursor: qv.Get("cursor")}
 	if v := qv.Get("mine"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			h.fail(w, r, ErrInvalidInput)
-			return
+			return f, ErrInvalidInput
 		}
 		f.Mine = b
 	}
 	limit, ok := httpx.ParseLimit(qv.Get("limit"))
 	if !ok {
-		h.fail(w, r, ErrInvalidInput)
-		return
+		return f, ErrInvalidInput
 	}
 	f.Limit = limit
+	return f, nil
+}
+
+func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	f, err := h.filterFrom(r)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	page, err := h.svc.List(r.Context(), p, f)
 	h.respond(w, r, http.StatusOK, page, err)
 }
@@ -174,4 +183,28 @@ func (h *Handler) revise(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFrom(r.Context())
 	d, err := h.svc.Revise(r.Context(), p, chi.URLParam(r, "id"))
 	h.respond(w, r, http.StatusOK, d, err)
+}
+
+// export: unduhan CSV dengan filter dan hak baca yang sama seperti daftar (pr.read vs pr.read_all). Dicatat di audit trail.
+func (h *Handler) export(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	f, err := h.filterFrom(r)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	items, err := h.svc.Export(r.Context(), p, f)
+	if errors.Is(err, httpx.ErrTooManyRows) {
+		httpx.Error(w, r, http.StatusUnprocessableEntity, "export_too_large", err.Error())
+		return
+	}
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if err := h.svc.RecordExport(r.Context(), p, f, len(items)); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteCSV(w, "purchase-requests-"+time.Now().UTC().Format("2006-01-02")+".csv", CSVHeader(), CSVRows(items))
 }

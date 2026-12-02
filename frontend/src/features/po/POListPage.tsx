@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState, ErrorState, ListSkeleton, PageHeader } from "@/components/common";
+import { ExportButton } from "@/components/ExportButton";
 import { OptionSelect } from "@/components/OptionSelect";
 import { formatDate, formatRupiah } from "@/lib/format";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
@@ -38,7 +39,11 @@ export function POListPage() {
 
   return (
     <div>
-      <PageHeader title="Purchase Order" description="PO dibuat dari Purchase Request yang sudah disetujui (buka PR, lalu Buat PO)." />
+      <PageHeader
+        title="Purchase Order"
+        description="PO dibuat dari Purchase Request yang sudah disetujui (buka PR, lalu Buat PO)."
+        actions={<ExportButton path="/purchase-orders/export.csv" query={{ status, q }} fallbackName="purchase-orders.csv" />}
+      />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Input className="w-full sm:w-64" placeholder="Cari nomor PO atau vendor..." aria-label="Cari" value={qInput} onChange={(e) => setQInput(e.target.value)} />
         <OptionSelect

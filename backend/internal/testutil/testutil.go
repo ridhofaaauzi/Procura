@@ -122,6 +122,22 @@ func (e *Env) Call(t *testing.T, method, path, token string, body any) (int, map
 	return resp.StatusCode, m, raw
 }
 
+// GetRaw mengirim GET ke /api/v1<path> dan mengembalikan status, header, dan body mentah (untuk respons non-JSON seperti CSV).
+func (e *Env) GetRaw(t *testing.T, path, token string) (int, http.Header, []byte) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, e.srv.URL+"/api/v1"+path, nil)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header, raw
+}
+
 // Uniq membuat email unik lintas paket tes yang berjalan paralel: nanodetik saja bisa kembar pada jam kasar.
 func Uniq(p string) string {
 	b := make([]byte, 6)

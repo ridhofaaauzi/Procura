@@ -110,7 +110,8 @@ async function request(url: URL, init: RequestInit, opts: RequestOptions): Promi
   }
 }
 
-export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+// Jalur tunggal permintaan terautentikasi: query, Bearer, refresh sesi satu kali saat 401, dan pemetaan error. Mengembalikan Response sukses.
+export async function apiRaw(path: string, opts: RequestOptions = {}): Promise<Response> {
   const url = new URL("/api/v1" + path, window.location.origin);
   for (const [k, v] of Object.entries(opts.query ?? {})) {
     if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
@@ -136,6 +137,33 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
     if (res.status === 401) onSessionLost?.();
   }
   if (!res.ok) throw await parseError(res);
+  return res;
+}
+
+export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const res = await apiRaw(path, opts);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+// Nama berkas dari Content-Disposition; hanya karakter aman (server sudah membersihkannya, ini lapisan kedua).
+export function filenameFrom(res: Response, fallback: string): string {
+  const m = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "");
+  const name = m?.[1].replace(/[^A-Za-z0-9._-]/g, "_");
+  return name || fallback;
+}
+
+// Mengunduh berkas dari endpoint terautentikasi (anchor biasa tidak bisa mengirim header Authorization).
+export async function downloadFile(path: string, query: RequestOptions["query"], fallbackName: string): Promise<string> {
+  const res = await apiRaw(path, { query, timeoutMs: 120_000 });
+  const name = filenameFrom(res, fallbackName);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  return name;
 }

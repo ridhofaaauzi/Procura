@@ -1,8 +1,8 @@
 # Runbook Operasional Procura
 
 Dokumen ini untuk operator. Semua prosedur backup/restore di bawah sudah dijalankan dan diuji (lihat "Bukti pengujian").
-Target numerik (RPO/RTO, retensi audit log, availability) **belum ditetapkan** di PRD bagian 8.1; nilai di sini adalah
-default teknis yang harus disetujui sebelum production readiness review.
+Target operasional ditetapkan pada TBD-10 (1 Des 2026): **RPO 24 jam, RTO 4 jam, availability 99,5% per bulan, p95 API < 500 ms
+untuk endpoint baca**. Retensi audit log belum ditetapkan. RPO 24 jam sesuai backup harian; RPO lebih kecil perlu WAL archiving/PITR.
 
 ## 1. Komponen dan kesehatan
 

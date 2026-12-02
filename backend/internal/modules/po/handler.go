@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -24,6 +25,7 @@ func (h *Handler) Mount(r chi.Router, authn func(http.Handler) http.Handler, req
 		g.Use(authn)
 		read, manage := require("po.read"), require("po.manage")
 		g.With(read).Get("/purchase-orders", h.list)
+		g.With(read).Get("/purchase-orders/export.csv", h.export)
 		g.With(read).Get("/purchase-orders/{id}", h.get)
 		g.With(read).Get("/purchase-requests/{id}/purchase-orders", h.listForPR)
 		g.With(read).Get("/purchase-requests/{id}/order-status", h.orderStatus)
@@ -132,6 +134,8 @@ func (h *Handler) respond(w http.ResponseWriter, r *http.Request, status int, v 
 
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, httpx.ErrTooManyRows):
+		httpx.Error(w, r, http.StatusUnprocessableEntity, "export_too_large", err.Error())
 	case errors.Is(err, ErrNotFound):
 		httpx.Error(w, r, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, ErrInvalidInput):
@@ -145,4 +149,24 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		httpx.Internal(w, r, h.log, "po_error", err)
 	}
+}
+
+// export: unduhan CSV dengan filter yang sama seperti daftar PO (po.read). Dicatat di audit trail.
+func (h *Handler) export(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	f, err := h.filter(r)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	items, err := h.svc.Export(r.Context(), p.OrgID, f)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if err := h.svc.RecordExport(r.Context(), p, f, len(items)); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteCSV(w, "purchase-orders-"+time.Now().UTC().Format("2006-01-02")+".csv", CSVHeader(), CSVRows(items))
 }
