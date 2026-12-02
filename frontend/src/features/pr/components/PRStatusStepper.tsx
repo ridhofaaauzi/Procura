@@ -10,7 +10,7 @@ const STEPS = [
 export function PRStatusStepper({ status }: { status: string }) {
   if (status === "cancelled") {
     return (
-      <div className="mb-6 flex items-center gap-2.5 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-700">
+      <div className="mb-6 flex items-center gap-2.5 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300">
         <Ban className="size-4 shrink-0 text-zinc-500" aria-hidden="true" />
         <span>
           <strong>PR Dibatalkan.</strong> Dokumen ini sudah ditutup dan tidak dapat diajukan kembali.

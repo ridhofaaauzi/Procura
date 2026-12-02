@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -44,7 +45,7 @@ export function POListPage() {
         description="PO dibuat dari Purchase Request yang sudah disetujui (buka PR, lalu Buat PO)."
         actions={<ExportButton path="/purchase-orders/export.csv" query={{ status, q }} fallbackName="purchase-orders.csv" />}
       />
-      <div className="mb-4 flex flex-wrap items-center gap-2">
+      <div className="mb-4 flex flex-wrap items-center gap-2.5 rounded-xl border bg-card p-3 shadow-xs">
         <Input className="w-full sm:w-64" placeholder="Cari nomor PO atau vendor..." aria-label="Cari" value={qInput} onChange={(e) => setQInput(e.target.value)} />
         <OptionSelect
           ariaLabel="Filter status"
@@ -54,6 +55,20 @@ export function POListPage() {
           noneLabel="Semua status"
           options={Object.entries(PO_STATUS_LABEL).map(([value, label]) => ({ value, label }))}
         />
+        {(status || q || qInput) && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="ml-auto text-muted-foreground"
+            onClick={() => {
+              setQInput("");
+              setParams(new URLSearchParams(), { replace: true });
+            }}
+          >
+            <X className="size-3.5" /> Reset filter
+          </Button>
+        )}
       </div>
 
       {list.isPending ? (
@@ -64,7 +79,7 @@ export function POListPage() {
         <EmptyState title="Belum ada Purchase Order" hint={q || status ? "Ubah filter pencarian Anda." : "PO muncul setelah dibuat dari PR yang disetujui."} />
       ) : (
         <>
-          <div className="rounded-lg border bg-background">
+          <div className="rounded-xl border bg-card shadow-xs">
             <Table>
               <TableHeader>
                 <TableRow>

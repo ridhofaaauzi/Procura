@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Plus } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -71,7 +71,7 @@ export function PRListPage() {
           </>
         }
       />
-      <div className="mb-4 flex flex-wrap items-center gap-2">
+      <div className="mb-4 flex flex-wrap items-center gap-2.5 rounded-xl border bg-card p-3 shadow-xs">
         <Input
           className="w-full sm:w-64"
           placeholder="Cari judul atau nomor..."
@@ -93,9 +93,23 @@ export function PRListPage() {
           </SelectContent>
         </Select>
         {seeAll && (
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={mine} onChange={(e) => setParam("mine", e.target.checked ? "1" : "0")} /> Hanya PR saya
+          <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <input type="checkbox" className="size-4 accent-primary" checked={mine} onChange={(e) => setParam("mine", e.target.checked ? "1" : "0")} /> Hanya PR saya
           </label>
+        )}
+        {(status || q || qInput || (seeAll && mine)) && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="ml-auto text-muted-foreground"
+            onClick={() => {
+              setQInput("");
+              setParams(new URLSearchParams(), { replace: true });
+            }}
+          >
+            <X className="size-3.5" /> Reset filter
+          </Button>
         )}
       </div>
 
@@ -110,7 +124,7 @@ export function PRListPage() {
         />
       ) : (
         <>
-          <div className="rounded-lg border bg-background">
+          <div className="rounded-xl border bg-card shadow-xs">
             <Table>
               <TableHeader>
                 <TableRow>

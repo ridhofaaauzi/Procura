@@ -52,6 +52,27 @@
   --ring: oklch(0.52 0.13 258);
 }
 
+.dark {
+  --background: oklch(0.145 0.015 258);
+  --foreground: oklch(0.96 0.006 258);
+  --card: oklch(0.19 0.016 258);
+  --card-foreground: oklch(0.96 0.006 258);
+  --popover: oklch(0.19 0.016 258);
+  --popover-foreground: oklch(0.96 0.006 258);
+  --primary: oklch(0.66 0.14 252);
+  --primary-foreground: oklch(0.14 0.02 258);
+  --secondary: oklch(0.24 0.016 258);
+  --secondary-foreground: oklch(0.95 0.006 258);
+  --muted: oklch(0.24 0.016 258);
+  --muted-foreground: oklch(0.7 0.015 258);
+  --accent: oklch(0.26 0.024 258);
+  --accent-foreground: oklch(0.96 0.006 258);
+  --destructive: oklch(0.63 0.22 25);
+  --border: oklch(0.28 0.016 258);
+  --input: oklch(0.28 0.016 258);
+  --ring: oklch(0.66 0.14 252);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

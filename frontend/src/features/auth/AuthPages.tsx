@@ -68,7 +68,7 @@ function Shell({ title, description, children }: { title: string; description: s
         <p className="relative z-10 text-xs text-white/50">Procura · B2B Procurement Management Platform</p>
       </div>
 
-      <div className="flex flex-col items-center justify-center bg-slate-50/70 p-6 sm:p-10">
+      <div className="flex flex-col items-center justify-center bg-slate-50/70 p-6 sm:p-10 dark:bg-background">
         <div className="mb-6 lg:hidden">
           <BrandLogo />
         </div>

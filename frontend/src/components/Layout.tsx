@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { Building2, LogOut, Menu } from "lucide-react";
+import { Building2, LogOut, Menu, Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -8,6 +8,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { useAuth } from "@/lib/auth";
 import { NAV_ITEMS, groupNav } from "@/lib/navigation";
 import { canAny } from "@/lib/permissions";
+import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { useUnreadCount } from "@/features/notification/queries";
 
@@ -31,6 +32,24 @@ interface NavProps {
   onNavigate?: () => void;
 }
 
+function ThemeToggle() {
+  const { theme, toggle } = useTheme();
+  const isDark = theme === "dark";
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+      aria-label={isDark ? "Ganti ke mode terang" : "Ganti ke mode gelap"}
+      title={isDark ? "Mode terang" : "Mode gelap"}
+      onClick={toggle}
+    >
+      {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+    </Button>
+  );
+}
+
 // Isi navigasi dipakai bersama oleh sidebar desktop dan menu geser (Sheet) di layar kecil.
 function SidebarContent({ onNavigate }: NavProps) {
   const { me, can, logout, activeRole } = useAuth();
@@ -44,7 +63,10 @@ function SidebarContent({ onNavigate }: NavProps) {
   return (
     <div className="flex h-full flex-col">
       <div className="border-b px-4 py-4">
-        <BrandLogo />
+        <div className="flex items-center justify-between gap-2">
+          <BrandLogo />
+          <ThemeToggle />
+        </div>
         {org?.organization_name && (
           <div
             className="mt-2.5 flex items-center gap-1.5 rounded-md bg-muted/70 px-2.5 py-1.5 text-xs font-medium text-muted-foreground"
@@ -129,29 +151,32 @@ export function Layout() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <div className="flex min-h-screen bg-slate-50/70">
-      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 border-r bg-background md:block">
+    <div className="flex min-h-screen bg-slate-50/70 dark:bg-background">
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 border-r bg-card md:block">
         <SidebarContent />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Bilah atas hanya di layar kecil: tanpa ini pengguna tidak punya cara berpindah halaman. */}
-        <header className="sticky top-0 z-20 flex items-center gap-2 border-b bg-background/95 px-3 py-2 backdrop-blur md:hidden">
-          <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-            <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Buka menu navigasi">
-                <Menu className="size-5" />
-              </Button>
-            </SheetTrigger>
-            <SheetContent side="left" className="w-72 p-0">
-              <SheetHeader className="sr-only">
-                <SheetTitle>Menu</SheetTitle>
-                <SheetDescription>Navigasi utama Procura</SheetDescription>
-              </SheetHeader>
-              <SidebarContent onNavigate={() => setMenuOpen(false)} />
-            </SheetContent>
-          </Sheet>
-          <BrandLogo size="sm" />
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b bg-card/95 px-3 py-2 backdrop-blur md:hidden">
+          <div className="flex items-center gap-2">
+            <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+              <SheetTrigger asChild>
+                <Button variant="ghost" size="icon" aria-label="Buka menu navigasi">
+                  <Menu className="size-5" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="left" className="w-72 p-0">
+                <SheetHeader className="sr-only">
+                  <SheetTitle>Menu</SheetTitle>
+                  <SheetDescription>Navigasi utama Procura</SheetDescription>
+                </SheetHeader>
+                <SidebarContent onNavigate={() => setMenuOpen(false)} />
+              </SheetContent>
+            </Sheet>
+            <BrandLogo size="sm" />
+          </div>
+          <ThemeToggle />
         </header>
         <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 p-4 md:p-8">
           <ErrorBoundary>
