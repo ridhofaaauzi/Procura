@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LANDING, safeRedirect } from "./redirect";
 import { shouldRetry } from "./query";
-import { sameSet } from "./auth";
+import { sameSet } from "@/providers/auth";
 import { ApiError } from "./api";
 
 describe("safeRedirect", () => {

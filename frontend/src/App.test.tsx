@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./App";
-import { AuthProvider } from "@/lib/auth";
+import { AuthProvider } from "@/providers/auth";
 import { setSession } from "@/lib/api";
 
 const json = (status: number, body: unknown) =>

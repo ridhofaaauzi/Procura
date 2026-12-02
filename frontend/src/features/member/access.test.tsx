@@ -10,7 +10,7 @@ const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast: toastMock }));
 
 const authState = vi.hoisted(() => ({ perms: new Set<string>(["member.read", "member.manage", "role.manage", "pr.read", "pr.create", "po.read"]) }));
-vi.mock("@/lib/auth", () => ({
+vi.mock("@/providers/auth", () => ({
   useAuth: () => ({
     can: (p: string) => authState.perms.has(p),
     me: { active_organization_id: "org-1", memberships: [{ organization_id: "org-1", membership_id: "m-owner", role: "owner" }] },

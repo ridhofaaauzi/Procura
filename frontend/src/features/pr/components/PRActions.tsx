@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ReasonDialog } from "@/components/ReasonDialog";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import { ACCESS, canAny } from "@/lib/permissions";
 import type { PRDetail } from "@/lib/types";
 import { useMyApprovalTask } from "@/features/approval/queries";

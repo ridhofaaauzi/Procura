@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { BrandLogo } from "@/components/BrandLogo";
 import { errorMessage } from "@/components/common";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import { DEFAULT_LANDING, safeRedirect } from "@/lib/redirect";
 
 const HIGHLIGHTS = [

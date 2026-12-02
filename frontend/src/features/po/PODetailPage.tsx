@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { ErrorState, ListSkeleton, PageHeader } from "@/components/common";
 import { ReasonDialog } from "@/components/ReasonDialog";
 import { AttachmentsSection } from "@/features/attachment/AttachmentsSection";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import { formatDate, formatDateTime, formatRupiah } from "@/lib/format";
 import { PERM } from "@/lib/permissions";
 import type { PODetail } from "@/lib/types";

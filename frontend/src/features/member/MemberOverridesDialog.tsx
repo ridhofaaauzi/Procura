@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ErrorState, ListSkeleton, errorMessage } from "@/components/common";
 import { OptionSelect } from "@/components/OptionSelect";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import type { Member } from "@/lib/types";
 import { useMemberPermissions, usePermissionCatalog, useRemoveMemberOverride, useSetMemberOverride } from "./queries";
 

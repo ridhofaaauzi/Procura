@@ -10,7 +10,7 @@ import { ErrorState, FieldError, ListSkeleton, StatusBadge } from "@/components/
 import { FormDialog } from "@/components/FormDialog";
 import { OptionSelect } from "@/components/OptionSelect";
 import { ReasonDialog } from "@/components/ReasonDialog";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import { formatDate, formatRupiah } from "@/lib/format";
 import { PERM } from "@/lib/permissions";
 import type { PRDetail, Quotation, QuotationDetail } from "@/lib/types";

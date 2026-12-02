@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EmptyState, ErrorState, FieldError, ListSkeleton, PageHeader, StatusBadge, errorMessage } from "@/components/common";
 import { FormDialog } from "@/components/FormDialog";
 import { OptionSelect } from "@/components/OptionSelect";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import { PERM } from "@/lib/permissions";
 import type { Member, Role } from "@/lib/types";
 import { MemberOverridesDialog } from "./MemberOverridesDialog";

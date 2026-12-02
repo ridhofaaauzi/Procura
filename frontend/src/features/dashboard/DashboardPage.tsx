@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState, PageHeader } from "@/components/common";
 import { OptionSelect } from "@/components/OptionSelect";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import { formatDateTime, formatRupiah, PR_STATUS_LABEL } from "@/lib/format";
 import { PERM } from "@/lib/permissions";
 import { cn } from "@/lib/utils";

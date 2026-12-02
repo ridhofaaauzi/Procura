@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EmptyState, ErrorState, FieldError, ListSkeleton, PageHeader } from "@/components/common";
 import { ExportButton } from "@/components/ExportButton";
 import { FormDialog } from "@/components/FormDialog";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import { formatDateTime, formatRupiah } from "@/lib/format";
 import { PERM } from "@/lib/permissions";
 import type { Budget } from "@/lib/types";

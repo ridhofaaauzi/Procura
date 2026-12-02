@@ -3,7 +3,7 @@ import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { Layout } from "@/components/Layout";
 import { ErrorState, ListSkeleton } from "@/components/common";
 import { ApiError } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import { ACCESS, canAny, type Permission } from "@/lib/permissions";
 import { DEFAULT_LANDING } from "@/lib/redirect";
 

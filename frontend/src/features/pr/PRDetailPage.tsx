@@ -5,7 +5,7 @@ import { ItemsTable } from "./components/ItemsTable";
 import { AttachmentsSection } from "@/features/attachment/AttachmentsSection";
 import { QuotationsSection } from "@/features/quotation/QuotationsSection";
 import { PRPurchaseOrdersSection } from "@/features/po/PRPurchaseOrdersSection";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import { ACCESS, canAny } from "@/lib/permissions";
 import { PRActions } from "./components/PRActions";
 import { PRStatusStepper } from "./components/PRStatusStepper";

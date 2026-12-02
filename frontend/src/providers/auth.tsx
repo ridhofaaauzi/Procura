@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api, hasStoredRefresh, refreshSession, setSession, setSessionLostHandler } from "./api";
-import type { Me, Membership, Session } from "./types";
+import { api, hasStoredRefresh, refreshSession, setSession, setSessionLostHandler } from "@/lib/api";
+import type { Me, Membership, Session } from "@/lib/types";
 
 type Status = "loading" | "anonymous" | "authenticated";
 

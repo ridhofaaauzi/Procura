@@ -8,10 +8,10 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { errorMessage } from "@/components/common";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { OptionSelect } from "@/components/OptionSelect";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import { NAV_ITEMS, groupNav } from "@/lib/navigation";
 import { canAny } from "@/lib/permissions";
-import { useTheme } from "@/lib/theme";
+import { useTheme } from "@/providers/theme";
 import { cn } from "@/lib/utils";
 import { useUnreadCount } from "@/features/notification/queries";
 

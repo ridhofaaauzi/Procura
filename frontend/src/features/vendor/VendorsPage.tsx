@@ -10,10 +10,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EmptyState, ErrorState, FieldError, ListSkeleton, PageHeader, StatusBadge } from "@/components/common";
 import { FormDialog } from "@/components/FormDialog";
 import { OptionSelect } from "@/components/OptionSelect";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import { PERM } from "@/lib/permissions";
 import type { Vendor } from "@/lib/types";
-import { useDebouncedValue } from "@/lib/useDebouncedValue";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useCreateVendor, useUpdateVendor, useVendorList, type VendorInput } from "./queries";
 
 const STATUS_LABEL: Record<string, string> = { active: "Aktif", inactive: "Nonaktif", blocked: "Diblokir" };

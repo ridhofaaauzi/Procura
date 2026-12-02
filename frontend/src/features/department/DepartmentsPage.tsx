@@ -9,9 +9,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EmptyState, ErrorState, ListSkeleton, PageHeader, StatusBadge } from "@/components/common";
 import { FormDialog } from "@/components/FormDialog";
 import { OptionSelect } from "@/components/OptionSelect";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import { PERM, canAny } from "@/lib/permissions";
-import { useDebouncedValue } from "@/lib/useDebouncedValue";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { memberOptions, useMembers } from "@/features/member/queries";
 import { useCreateDepartment, useDepartmentList } from "./queries";
 

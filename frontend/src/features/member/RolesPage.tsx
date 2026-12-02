@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, ErrorState, ListSkeleton, PageHeader } from "@/components/common";
 import { FormDialog } from "@/components/FormDialog";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import { PERM } from "@/lib/permissions";
 import type { PermissionCatalogItem, Role } from "@/lib/types";
 import { usePermissionCatalog, useRoles, useUpdateRolePermissions } from "./queries";

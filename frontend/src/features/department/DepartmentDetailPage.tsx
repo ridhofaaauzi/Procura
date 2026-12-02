@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorState, ListSkeleton, PageHeader, StatusBadge, errorMessage } from "@/components/common";
 import { OptionSelect } from "@/components/OptionSelect";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import { PERM, canAny } from "@/lib/permissions";
 import type { DepartmentDetail } from "@/lib/types";
 import { memberOptions, useMembers } from "@/features/member/queries";

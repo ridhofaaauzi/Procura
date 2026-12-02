@@ -6,10 +6,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState, ErrorState, ListSkeleton, PageHeader, StatusBadge } from "@/components/common";
 import { ExportButton } from "@/components/ExportButton";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import { formatDate, formatRupiah, PR_STATUS_LABEL } from "@/lib/format";
 import { ACCESS, PERM, canAny } from "@/lib/permissions";
-import { useListParams } from "@/lib/useListParams";
+import { useListParams } from "@/hooks/useListParams";
 import { usePRList } from "./queries";
 
 const ALL = "all";

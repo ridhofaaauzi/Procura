@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errorMessage } from "@/components/common";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/providers/auth";
 import { DEFAULT_LANDING } from "@/lib/redirect";
 
 // Token undangan dibaca dari fragmen URL (#token=...). Fragmen tidak ikut terkirim ke server atau log proxy,
