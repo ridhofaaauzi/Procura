@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -175,6 +176,46 @@ func (e *Env) Upload(t *testing.T, path, token, filename string, data []byte) (i
 	var m map[string]any
 	_ = json.Unmarshal(raw, &m)
 	return resp.StatusCode, m, raw
+}
+
+// ParseCSV memeriksa BOM UTF-8 lalu mengurai CSV; baris pertama = header.
+func ParseCSV(t *testing.T, raw []byte) [][]string {
+	t.Helper()
+	s := string(raw)
+	if !strings.HasPrefix(s, "\xEF\xBB\xBF") {
+		t.Fatalf("CSV harus berawalan BOM UTF-8: %q", s[:min(len(s), 20)])
+	}
+	recs, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(s, "\xEF\xBB\xBF"))).ReadAll()
+	if err != nil {
+		t.Fatalf("CSV tidak valid: %v\n%s", err, s)
+	}
+	return recs
+}
+
+// CSVColumn mengembalikan seluruh nilai kolom bernama name (tanpa header).
+func CSVColumn(t *testing.T, recs [][]string, name string) []string {
+	t.Helper()
+	for i, h := range recs[0] {
+		if h == name {
+			var out []string
+			for _, r := range recs[1:] {
+				out = append(out, r[i])
+			}
+			return out
+		}
+	}
+	t.Fatalf("kolom %q tidak ada: %v", name, recs[0])
+	return nil
+}
+
+// ContainsStr memeriksa keberadaan want di slice xs.
+func ContainsStr(xs []string, want string) bool {
+	for _, x := range xs {
+		if x == want {
+			return true
+		}
+	}
+	return false
 }
 
 // Uniq membuat email unik lintas paket tes yang berjalan paralel: nanodetik saja bisa kembar pada jam kasar.
