@@ -127,6 +127,7 @@ export function EmptyState({ title, hint, action }: { title: string; hint?: stri
 }
 
 export {
+  AppShellSkeleton,
   CardGridSkeleton,
   DashboardSkeleton,
   DetailSkeleton,

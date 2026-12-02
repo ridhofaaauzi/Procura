@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { Layout } from "@/components/Layout";
-import { ErrorState, PageSkeleton } from "@/components/common";
+import { AppShellSkeleton, ErrorState } from "@/components/common";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/providers/auth";
 import { ACCESS, canAny, type Permission } from "@/lib/permissions";
@@ -32,14 +32,10 @@ const POListPage = page(() => import("@/features/po/POListPage"), "POListPage");
 const PODetailPage = page(() => import("@/features/po/PODetailPage"), "PODetailPage");
 const AcceptInvitationPage = page(() => import("@/features/auth/AcceptInvitationPage"), "AcceptInvitationPage");
 
-function PageFallback() {
-  return <PageSkeleton />;
-}
-
 function RequireAuth() {
   const { status } = useAuth();
   const loc = useLocation();
-  if (status === "loading") return <PageFallback />;
+  if (status === "loading") return <AppShellSkeleton />;
   if (status === "anonymous") return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
   return <Outlet />;
 }
@@ -55,7 +51,7 @@ const guarded = (any: readonly Permission[], el: ReactNode) => <RequirePermissio
 
 export function App() {
   return (
-    <Suspense fallback={<PageFallback />}>
+    <Suspense fallback={<AppShellSkeleton />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />

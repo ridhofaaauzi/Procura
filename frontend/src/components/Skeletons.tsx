@@ -184,15 +184,75 @@ export function DashboardSkeleton() {
   );
 }
 
-// Fallback lazy-route saat berpindah halaman.
+// Fallback lazy-route di dalam Layout (sidebar tetap tampil stabil).
 export function PageSkeleton() {
   return (
-    <div className="space-y-6 p-4 md:p-8" aria-busy="true" aria-label="Memuat">
+    <div className="space-y-6" aria-busy="true" aria-label="Memuat">
       <div className="space-y-2">
         <Skeleton className="h-7 w-48" />
         <Skeleton className="h-3.5 w-72" />
       </div>
-      <TableSkeleton rows={5} cols={4} />
+      <div className="grid gap-4 md:grid-cols-2">
+        <Skeleton className="h-36 w-full rounded-xl" />
+        <Skeleton className="h-36 w-full rounded-xl" />
+      </div>
+      <Skeleton className="h-52 w-full rounded-xl" />
+    </div>
+  );
+}
+
+// Skeleton penuh untuk pemulihan sesi saat reload halaman (menyerupai Layout: sidebar + konten).
+export function AppShellSkeleton() {
+  return (
+    <div className="flex min-h-screen bg-slate-50/70 dark:bg-background" aria-busy="true" aria-label="Memuat">
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 border-r bg-card md:flex md:flex-col">
+        <div className="space-y-3 border-b px-4 py-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <Skeleton className="size-8 rounded-lg" />
+              <Skeleton className="h-5 w-20" />
+            </div>
+            <Skeleton className="size-8 rounded-md" />
+          </div>
+          <Skeleton className="h-8 w-full rounded-md" />
+        </div>
+        <div className="flex-1 space-y-5 px-3 py-4">
+          {[4, 2, 4].map((count, g) => (
+            <div key={g} className="space-y-1.5">
+              {g > 0 && <Skeleton className="mx-2.5 mb-2 h-2.5 w-20" />}
+              {Array.from({ length: count }, (_, i) => (
+                <div key={i} className="flex items-center gap-2.5 px-2.5 py-2">
+                  <Skeleton className="size-4 shrink-0 rounded" />
+                  <Skeleton className="h-3.5 w-28" />
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+        <div className="space-y-3 border-t bg-muted/20 p-3.5">
+          <div className="flex items-center gap-2.5">
+            <Skeleton className="size-9 shrink-0 rounded-full" />
+            <div className="flex-1 space-y-1.5">
+              <Skeleton className="h-3.5 w-24" />
+              <Skeleton className="h-3 w-16" />
+            </div>
+          </div>
+          <Skeleton className="h-8 w-full rounded-md" />
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex items-center justify-between border-b bg-card px-3 py-2.5 md:hidden">
+          <div className="flex items-center gap-2.5">
+            <Skeleton className="size-8 rounded-md" />
+            <Skeleton className="h-5 w-20" />
+          </div>
+          <Skeleton className="size-8 rounded-md" />
+        </header>
+        <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 p-4 md:p-8">
+          <PageSkeleton />
+        </main>
+      </div>
     </div>
   );
 }
