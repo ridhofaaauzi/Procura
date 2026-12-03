@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/procura/procura/backend/internal/config"
 	"github.com/procura/procura/backend/internal/modules/access"
@@ -62,6 +63,10 @@ func run() error {
 
 	tokens := auth.NewTokenIssuer(cfg.JWTSecret, 15*time.Minute)
 	subSvc := subscription.NewService(pool)
+	if cfg.MidtransEnabled() {
+		subSvc.WithGateway(subscription.NewMidtransGateway(cfg.MidtransServerKey, cfg.MidtransIsProduction), cfg.AppPublicURL)
+		log.Info("billing_midtrans_enabled", "production", cfg.MidtransIsProduction)
+	}
 	subHandler := subscription.NewHandler(subSvc, log)
 	accessSvc := access.NewService(pool).WithSubscription(subSvc)
 	accessHandler := access.NewHandler(accessSvc, log)
@@ -82,6 +87,11 @@ func run() error {
 	budgetSvc := budget.NewService(pool)
 	budgetHandler := budget.NewHandler(budgetSvc, log)
 	notificationSvc := notification.NewService(pool, cfg.SMTPEnabled()).WithSubscription(subSvc)
+	subSvc.WithNotifications(accessSvc, func(ctx context.Context, tx pgx.Tx, orgID string, recipients []string, typ, title, body, entityType, entityID string) error {
+		return notificationSvc.Notify(ctx, tx, orgID, recipients, notification.Message{
+			Type: typ, Title: title, Body: body, EntityType: entityType, EntityID: entityID,
+		})
+	})
 	notificationHandler := notification.NewHandler(notificationSvc, log)
 	approvalSvc := approval.NewService(pool, accessSvc, budgetSvc, notificationSvc).WithSubscription(subSvc)
 	approvalHandler := approval.NewHandler(approvalSvc, log)
@@ -140,6 +150,14 @@ func run() error {
 		log.Info("notification_email_disabled", "reason", "SMTP tidak dikonfigurasi; hanya notifikasi in-app")
 	}
 
+	// Worker siklus langganan: cek grace period habis, periode berakhir, dan pengingat 3 hari sebelum habis.
+	subWorkerDone := make(chan struct{})
+	subWorker := subscription.NewWorker(subSvc, subscription.WorkerConfig{}, log)
+	go func() {
+		defer close(subWorkerDone)
+		subWorker.Run(ctx)
+	}()
+
 	errCh := make(chan error, 1)
 	go func() {
 		log.Info("server_start", "addr", cfg.HTTPAddr, "env", cfg.Env)
@@ -160,6 +178,10 @@ func run() error {
 	shutdownErr := srv.Shutdown(shutdownCtx)
 	select {
 	case <-workerDone:
+	case <-shutdownCtx.Done():
+	}
+	select {
+	case <-subWorkerDone:
 	case <-shutdownCtx.Done():
 	}
 	return shutdownErr

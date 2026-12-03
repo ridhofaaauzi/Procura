@@ -26,6 +26,8 @@ type Config struct {
 	SMTPHost, SMTPPort, SMTPUser, SMTPPassword, SMTPFrom string
 	AppPublicURL                                         string // basis tautan di email (mis. https://app.procura.id); opsional
 	AttachmentsDir                                       string // direktori penyimpanan lampiran dokumen (TBD-09)
+	MidtransServerKey                                    string // server key Midtrans (opsional; kosong = mode billing internal)
+	MidtransIsProduction                                 bool   // false = sandbox, true = production
 
 	// Hardening HTTP dan database.
 	RequestTimeout       time.Duration // batas waktu per request (context)
@@ -79,18 +81,20 @@ func LoadDotEnv() {
 func Load() (Config, error) {
 	LoadDotEnv()
 	cfg := Config{
-		Env:            getenv("APP_ENV", "development"),
-		HTTPAddr:       getenv("HTTP_ADDR", ":8080"),
-		DatabaseURL:    os.Getenv("DATABASE_URL"),
-		LogLevel:       getenv("LOG_LEVEL", "info"),
-		JWTSecret:      os.Getenv("JWT_SECRET"),
-		SMTPHost:       os.Getenv("SMTP_HOST"),
-		SMTPPort:       getenv("SMTP_PORT", "587"),
-		SMTPUser:       os.Getenv("SMTP_USER"),
-		SMTPPassword:   os.Getenv("SMTP_PASSWORD"),
-		SMTPFrom:       os.Getenv("SMTP_FROM"),
-		AppPublicURL:   strings.TrimRight(os.Getenv("APP_PUBLIC_URL"), "/"),
-		AttachmentsDir: getenv("ATTACHMENTS_DIR", "./data/attachments"),
+		Env:                  getenv("APP_ENV", "development"),
+		HTTPAddr:             getenv("HTTP_ADDR", ":8080"),
+		DatabaseURL:          os.Getenv("DATABASE_URL"),
+		LogLevel:             getenv("LOG_LEVEL", "info"),
+		JWTSecret:            os.Getenv("JWT_SECRET"),
+		SMTPHost:             os.Getenv("SMTP_HOST"),
+		SMTPPort:             getenv("SMTP_PORT", "587"),
+		SMTPUser:             os.Getenv("SMTP_USER"),
+		SMTPPassword:         os.Getenv("SMTP_PASSWORD"),
+		SMTPFrom:             os.Getenv("SMTP_FROM"),
+		AppPublicURL:         strings.TrimRight(os.Getenv("APP_PUBLIC_URL"), "/"),
+		AttachmentsDir:       getenv("ATTACHMENTS_DIR", "./data/attachments"),
+		MidtransServerKey:    os.Getenv("MIDTRANS_SERVER_KEY"),
+		MidtransIsProduction: strings.EqualFold(os.Getenv("MIDTRANS_IS_PRODUCTION"), "true") || os.Getenv("MIDTRANS_IS_PRODUCTION") == "1",
 	}
 
 	secs, err := strconv.Atoi(getenv("SHUTDOWN_TIMEOUT_SECONDS", "15"))
@@ -154,6 +158,9 @@ func getenv(key, fallback string) string {
 
 // SMTPEnabled: pengiriman email notifikasi aktif bila host dan alamat pengirim dikonfigurasi.
 func (c Config) SMTPEnabled() bool { return c.SMTPHost != "" && c.SMTPFrom != "" }
+
+// MidtransEnabled: integrasi payment gateway Midtrans aktif bila MIDTRANS_SERVER_KEY terisi.
+func (c Config) MidtransEnabled() bool { return c.MidtransServerKey != "" }
 
 // IsProduction: staging dan production diperlakukan sebagai lingkungan yang wajib aman (HSTS, tanpa fallback dev).
 func (c Config) IsProduction() bool { return c.Env == "production" || c.Env == "staging" }

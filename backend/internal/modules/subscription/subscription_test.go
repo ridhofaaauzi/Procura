@@ -2,9 +2,12 @@ package subscription_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/procura/procura/backend/internal/modules/subscription"
 	"github.com/procura/procura/backend/internal/testutil"
 )
 
@@ -65,13 +68,14 @@ func TestSubscriptionLifecycleAndPermissions(t *testing.T) {
 		t.Fatalf("checkout enterprise: expected 422 invalid_input, got %d %v", st, body)
 	}
 
-	// Upgrade ke growth berhasil, membuat invoice lunas, dan mencatat audit log
-	st, sub, raw = e.Call(t, "POST", "/billing/checkout", owner.Token, map[string]string{"plan_code": "growth"})
+	// Upgrade ke growth berhasil (mode internal tanpa gateway), membuat invoice lunas, dan mencatat audit log
+	st, checkoutRes, raw := e.Call(t, "POST", "/billing/checkout", owner.Token, map[string]string{"plan_code": "growth"})
 	if st != http.StatusOK {
 		t.Fatalf("checkout growth: %d %s", st, raw)
 	}
-	if sub["plan_code"] != "growth" || sub["current_period_end"] == nil {
-		t.Fatalf("expected growth with period end: %v", sub)
+	sub = checkoutRes["subscription"].(map[string]any)
+	if checkoutRes["mode"] != "internal" || sub["plan_code"] != "growth" || sub["current_period_end"] == nil {
+		t.Fatalf("expected internal growth with period end: %v", checkoutRes)
 	}
 
 	st, invPage, raw := e.Call(t, "GET", "/billing/invoices?limit=10", owner.Token, nil)
@@ -221,5 +225,265 @@ func TestFeatureGatingStarterVsGrowthAndPastDue(t *testing.T) {
 	st, body, raw = e.Call(t, "PUT", "/workflows/departments/"+deptID, owner.Token, wfBody)
 	if st != http.StatusForbidden || errCode(body) != "plan_feature_unavailable" {
 		t.Fatalf("expired past_due should enforce starter limits, got %d %s", st, raw)
+	}
+}
+
+func TestMidtransCheckoutAndWebhookFlow(t *testing.T) {
+	const serverKey = "SB-Mid-server-test-secret-key-123"
+
+	// Mock Midtrans Snap server
+	var lastOrderID string
+	snapMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/snap/v1/transactions" || r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		user, _, ok := r.BasicAuth()
+		if !ok || user != serverKey {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var req struct {
+			TransactionDetails struct {
+				OrderID     string `json:"order_id"`
+				GrossAmount int64  `json:"gross_amount"`
+			} `json:"transaction_details"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		lastOrderID = req.TransactionDetails.OrderID
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"token":        "snap-token-abc",
+			"redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/" + lastOrderID,
+		})
+	}))
+	defer snapMock.Close()
+
+	e := testutil.New(t, migrations)
+	gw := subscription.NewMidtransGateway(serverKey, false)
+	gw.BaseURL = snapMock.URL
+	e.Subscription.WithGateway(gw, "https://app.procura.id")
+
+	owner := e.Register(t, "PT Midtrans")
+
+	// 1. Checkout Growth via Midtrans -> membuat invoice 'open' + payment_url, paket masih 'starter'
+	st, res, raw := e.Call(t, "POST", "/billing/checkout", owner.Token, map[string]string{"plan_code": "growth"})
+	if st != http.StatusOK {
+		t.Fatalf("checkout midtrans: %d %s", st, raw)
+	}
+	if res["mode"] != "midtrans" || res["payment_url"] == "" {
+		t.Fatalf("expected midtrans mode with payment_url: %v", res)
+	}
+	sub := res["subscription"].(map[string]any)
+	inv := res["invoice"].(map[string]any)
+	if sub["plan_code"] != "starter" {
+		t.Fatalf("plan should remain starter before webhook settlement, got %v", sub["plan_code"])
+	}
+	if inv["status"] != "open" || inv["invoice_number"] != lastOrderID {
+		t.Fatalf("unexpected open invoice: %v", inv)
+	}
+
+	// 2. Provider tidak dikenal -> 404
+	st, body, _ := e.Call(t, "POST", "/webhooks/billing/unknown", "", map[string]any{"order_id": lastOrderID})
+	if st != http.StatusNotFound || errCode(body) != "unknown_provider" {
+		t.Fatalf("expected 404 unknown_provider, got %d %v", st, body)
+	}
+
+	// 3. Signature tidak valid -> 401
+	badPayload := map[string]any{
+		"order_id":           lastOrderID,
+		"status_code":        "200",
+		"gross_amount":       "1490000.00",
+		"signature_key":      "invalid-signature",
+		"transaction_id":     "tx-1",
+		"transaction_status": "settlement",
+	}
+	st, body, _ = e.Call(t, "POST", "/webhooks/billing/midtrans", "", badPayload)
+	if st != http.StatusUnauthorized || errCode(body) != "invalid_signature" {
+		t.Fatalf("expected 401 invalid_signature, got %d %v", st, body)
+	}
+
+	// 4. Nominal tidak sesuai (valid signature, nominal salah) -> 422 amount_mismatch
+	wrongAmtPayload := map[string]any{
+		"order_id":           lastOrderID,
+		"status_code":        "200",
+		"gross_amount":       "1000.00",
+		"signature_key":      subscription.MidtransSignature(lastOrderID, "200", "1000.00", serverKey),
+		"transaction_id":     "tx-wrong",
+		"transaction_status": "settlement",
+	}
+	st, body, _ = e.Call(t, "POST", "/webhooks/billing/midtrans", "", wrongAmtPayload)
+	if st != http.StatusUnprocessableEntity || errCode(body) != "amount_mismatch" {
+		t.Fatalf("expected 422 amount_mismatch, got %d %v", st, body)
+	}
+
+	// 5. Webhook settlement valid -> invoice paid, paket aktif menjadi growth
+	okPayload := map[string]any{
+		"order_id":           lastOrderID,
+		"status_code":        "200",
+		"gross_amount":       "1490000.00",
+		"signature_key":      subscription.MidtransSignature(lastOrderID, "200", "1490000.00", serverKey),
+		"transaction_id":     "tx-settle-" + lastOrderID,
+		"transaction_status": "settlement",
+	}
+	st, whRes, raw := e.Call(t, "POST", "/webhooks/billing/midtrans", "", okPayload)
+	if st != http.StatusOK || whRes["processed"] != true || whRes["already_processed"] != false {
+		t.Fatalf("settlement webhook: %d %s", st, raw)
+	}
+
+	st, sub, raw = e.Call(t, "GET", "/billing/subscription", owner.Token, nil)
+	if st != http.StatusOK || sub["plan_code"] != "growth" || sub["status"] != "active" {
+		t.Fatalf("expected active growth after settlement: %d %s", st, raw)
+	}
+
+	// 6. Replay webhook identik -> idempoten (already_processed: true), audit log tidak bertambah
+	var auditBefore int
+	if err := e.Pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_logs WHERE organization_id=$1`, owner.Org).Scan(&auditBefore); err != nil {
+		t.Fatal(err)
+	}
+	st, whDup, raw := e.Call(t, "POST", "/webhooks/billing/midtrans", "", okPayload)
+	if st != http.StatusOK || whDup["already_processed"] != true || whDup["processed"] != false {
+		t.Fatalf("duplicate webhook should be idempotent: %d %s", st, raw)
+	}
+	var auditAfter int
+	if err := e.Pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_logs WHERE organization_id=$1`, owner.Org).Scan(&auditAfter); err != nil {
+		t.Fatal(err)
+	}
+	if auditAfter != auditBefore {
+		t.Fatalf("duplicate webhook should not write new audit logs: before=%d after=%d", auditBefore, auditAfter)
+	}
+
+	// 7. Webhook gagal (expire) pada tagihan perpanjangan saat sudah Growth -> invoice failed & status past_due + grace period 7 hari
+	renewalOrder := "INV-REN-" + lastOrderID
+	if _, err := e.Pool.Exec(context.Background(), `INSERT INTO subscription_invoices
+		(organization_id, plan_code, invoice_number, amount_idr, currency, status, period_start, period_end, provider, provider_invoice_id)
+		VALUES ($1, 'growth', $2, 1490000, 'IDR', 'open', now(), now() + interval '1 month', 'midtrans', $2)`,
+		owner.Org, renewalOrder); err != nil {
+		t.Fatal(err)
+	}
+	failPayload := map[string]any{
+		"order_id":           renewalOrder,
+		"status_code":        "202",
+		"gross_amount":       "1490000.00",
+		"signature_key":      subscription.MidtransSignature(renewalOrder, "202", "1490000.00", serverKey),
+		"transaction_id":     "tx-expire-" + lastOrderID,
+		"transaction_status": "expire",
+	}
+	st, _, raw = e.Call(t, "POST", "/webhooks/billing/midtrans", "", failPayload)
+	if st != http.StatusOK {
+		t.Fatalf("expire webhook: %d %s", st, raw)
+	}
+	st, sub, raw = e.Call(t, "GET", "/billing/subscription", owner.Token, nil)
+	if st != http.StatusOK || sub["status"] != "past_due" || sub["grace_period_ends_at"] == nil {
+		t.Fatalf("expected past_due with grace period after failed renewal: %d %s", st, raw)
+	}
+
+	// Pastikan notifikasi invoice_paid & past_due tercatat untuk owner (pemegang org.manage)
+	var notifPaid, notifPastDue int
+	if err := e.Pool.QueryRow(context.Background(), `SELECT
+		count(*) FILTER (WHERE type = 'subscription.invoice_paid'),
+		count(*) FILTER (WHERE type = 'subscription.past_due')
+		FROM notifications WHERE organization_id=$1 AND recipient_membership_id=$2`,
+		owner.Org, owner.Membership).Scan(&notifPaid, &notifPastDue); err != nil {
+		t.Fatal(err)
+	}
+	if notifPaid != 1 || notifPastDue != 1 {
+		t.Fatalf("expected 1 invoice_paid and 1 past_due notification, got paid=%d past_due=%d", notifPaid, notifPastDue)
+	}
+}
+
+func TestBillingCycleWorkerAndNotifications(t *testing.T) {
+	e := testutil.New(t, migrations)
+	w := subscription.NewWorker(e.Subscription, subscription.WorkerConfig{BatchSize: 20}, nil)
+
+	// Org A: past_due dengan grace period sudah habis -> turun otomatis ke Starter (OQ-02)
+	ownerA := e.Register(t, "PT Grace Habis")
+	reqA := e.Invite(t, ownerA, "requester")
+	e.UpgradeToGrowth(t, ownerA)
+	if _, err := e.Pool.Exec(context.Background(),
+		`UPDATE organization_subscriptions SET status='past_due', grace_period_ends_at=now() - interval '1 hour' WHERE organization_id=$1`,
+		ownerA.Org); err != nil {
+		t.Fatal(err)
+	}
+
+	// Org B: active Growth dengan cancel_at_period_end=true dan periode habis -> turun ke Starter
+	ownerB := e.Register(t, "PT Batal Periode")
+	e.UpgradeToGrowth(t, ownerB)
+	if _, err := e.Pool.Exec(context.Background(),
+		`UPDATE organization_subscriptions SET cancel_at_period_end=true, current_period_end=now() - interval '1 hour' WHERE organization_id=$1`,
+		ownerB.Org); err != nil {
+		t.Fatal(err)
+	}
+
+	// Org C: active Growth tanpa cancel_at_period_end dan periode habis -> masuk past_due (grace 7 hari)
+	ownerC := e.Register(t, "PT Periode Habis")
+	e.UpgradeToGrowth(t, ownerC)
+	if _, err := e.Pool.Exec(context.Background(),
+		`UPDATE organization_subscriptions SET cancel_at_period_end=false, current_period_end=now() - interval '1 hour' WHERE organization_id=$1`,
+		ownerC.Org); err != nil {
+		t.Fatal(err)
+	}
+
+	// Org D: active Growth akan habis dalam 2 hari -> kirim pengingat expiring_soon (tepat 1 kali)
+	ownerD := e.Register(t, "PT Segera Habis")
+	e.UpgradeToGrowth(t, ownerD)
+	if _, err := e.Pool.Exec(context.Background(),
+		`UPDATE organization_subscriptions SET current_period_end=now() + interval '48 hours' WHERE organization_id=$1`,
+		ownerD.Org); err != nil {
+		t.Fatal(err)
+	}
+
+	// Jalankan worker siklus pertama
+	sum, err := w.ProcessOnce(context.Background())
+	if err != nil {
+		t.Fatalf("ProcessOnce #1: %v", err)
+	}
+	if sum.DowngradedAfterGrace < 1 || sum.DowngradedAfterCancel < 1 || sum.MarkedPastDue < 1 || sum.ExpiringRemindersCreated < 1 {
+		t.Fatalf("unexpected worker summary: %+v", sum)
+	}
+
+	// Verifikasi Org A turun ke Starter, owner menerima notifikasi downgraded, requester tidak menerima
+	st, subA, raw := e.Call(t, "GET", "/billing/subscription", ownerA.Token, nil)
+	if st != http.StatusOK || subA["plan_code"] != "starter" || subA["status"] != "active" {
+		t.Fatalf("Org A should downgrade to starter: %d %s", st, raw)
+	}
+	var ownerANotif, reqANotif int
+	_ = e.Pool.QueryRow(context.Background(), `SELECT count(*) FROM notifications WHERE organization_id=$1 AND recipient_membership_id=$2 AND type='subscription.downgraded'`, ownerA.Org, ownerA.Membership).Scan(&ownerANotif)
+	_ = e.Pool.QueryRow(context.Background(), `SELECT count(*) FROM notifications WHERE organization_id=$1 AND recipient_membership_id=$2 AND type='subscription.downgraded'`, ownerA.Org, reqA.Membership).Scan(&reqANotif)
+	if ownerANotif != 1 || reqANotif != 0 {
+		t.Fatalf("only org.manage should receive downgrade notif: owner=%d req=%d", ownerANotif, reqANotif)
+	}
+
+	// Verifikasi Org B turun ke Starter
+	st, subB, raw := e.Call(t, "GET", "/billing/subscription", ownerB.Token, nil)
+	if st != http.StatusOK || subB["plan_code"] != "starter" || subB["status"] != "active" {
+		t.Fatalf("Org B should downgrade to starter: %d %s", st, raw)
+	}
+
+	// Verifikasi Org C masuk past_due dengan grace period + notifikasi
+	st, subC, raw := e.Call(t, "GET", "/billing/subscription", ownerC.Token, nil)
+	if st != http.StatusOK || subC["plan_code"] != "growth" || subC["status"] != "past_due" || subC["grace_period_ends_at"] == nil {
+		t.Fatalf("Org C should enter past_due: %d %s", st, raw)
+	}
+
+	// Verifikasi Org D menerima pengingat tepat 1 kali + outbox email (karena paket Growth), dan siklus ke-2 tidak menduplikasi
+	var remBefore, emailBefore int
+	_ = e.Pool.QueryRow(context.Background(), `SELECT count(*) FROM notifications WHERE organization_id=$1 AND type='subscription.expiring_soon'`, ownerD.Org).Scan(&remBefore)
+	_ = e.Pool.QueryRow(context.Background(), `SELECT count(*) FROM notification_deliveries nd JOIN notifications n ON n.id=nd.notification_id WHERE n.organization_id=$1 AND n.type='subscription.expiring_soon' AND nd.channel='email'`, ownerD.Org).Scan(&emailBefore)
+	if remBefore != 1 || emailBefore != 1 {
+		t.Fatalf("Org D should get 1 expiring_soon notif + 1 email delivery, got notif=%d email=%d", remBefore, emailBefore)
+	}
+
+	// Jalankan siklus ke-2: tidak boleh ada pengingat ganda untuk Org D
+	if _, err := w.ProcessOnce(context.Background()); err != nil {
+		t.Fatalf("ProcessOnce #2: %v", err)
+	}
+	var remAfter int
+	_ = e.Pool.QueryRow(context.Background(), `SELECT count(*) FROM notifications WHERE organization_id=$1 AND type='subscription.expiring_soon'`, ownerD.Org).Scan(&remAfter)
+	if remAfter != 1 {
+		t.Fatalf("expiring_soon should be deduplicated per period, got %d", remAfter)
 	}
 }

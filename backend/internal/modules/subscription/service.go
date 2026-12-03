@@ -46,13 +46,65 @@ type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
+// RowsQuerier dipenuhi oleh *pgxpool.Pool maupun pgx.Tx (cocok dengan access.Querier).
+type RowsQuerier = interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// OrgManagers mencari daftar membership aktif yang memegang permission tertentu (dipenuhi *access.Service).
+type OrgManagers interface {
+	MembersWith(ctx context.Context, q RowsQuerier, orgID, perm string) ([]string, error)
+}
+
+// NotifyFunc mengirim notifikasi in-app (dan email bila paket mendukung) dalam transaksi pemanggil.
+type NotifyFunc func(ctx context.Context, tx pgx.Tx, orgID string, recipients []string, typ, title, body, entityType, entityID string) error
+
 type Service struct {
-	db  *pgxpool.Pool
-	now func() time.Time
+	db             *pgxpool.Pool
+	now            func() time.Time
+	gateways       map[string]PaymentGateway
+	defaultGateway PaymentGateway
+	publicURL      string
+	orgManagers    OrgManagers
+	notify         NotifyFunc
 }
 
 func NewService(db *pgxpool.Pool) *Service {
-	return &Service{db: db, now: time.Now}
+	return &Service{db: db, now: time.Now, gateways: map[string]PaymentGateway{}}
+}
+
+// WithNotifications memasang pengirim notifikasi (in-app & email outbox) untuk event siklus tagihan.
+func (s *Service) WithNotifications(managers OrgManagers, notify NotifyFunc) *Service {
+	s.orgManagers = managers
+	s.notify = notify
+	return s
+}
+
+func (s *Service) notifyOrgManagers(ctx context.Context, tx pgx.Tx, orgID, typ, title, body, entityType, entityID string) error {
+	if s.orgManagers == nil || s.notify == nil {
+		return nil
+	}
+	recipients, err := s.orgManagers.MembersWith(ctx, tx, orgID, "org.manage")
+	if err != nil || len(recipients) == 0 {
+		return err
+	}
+	return s.notify(ctx, tx, orgID, recipients, typ, title, body, entityType, entityID)
+}
+
+// WithGateway mendaftarkan adaptor payment gateway (mis. Midtrans) untuk checkout berbayar dan webhook.
+func (s *Service) WithGateway(gw PaymentGateway, publicURL string) *Service {
+	if gw == nil {
+		return s
+	}
+	if s.gateways == nil {
+		s.gateways = map[string]PaymentGateway{}
+	}
+	s.gateways[strings.ToLower(gw.Name())] = gw
+	if s.defaultGateway == nil {
+		s.defaultGateway = gw
+	}
+	s.publicURL = strings.TrimRight(publicURL, "/")
+	return s
 }
 
 type Plan struct {
@@ -106,6 +158,23 @@ type InvoicePage struct {
 	Items      []Invoice `json:"items"`
 	NextCursor string    `json:"next_cursor,omitempty"`
 }
+
+type CheckoutResult struct {
+	Subscription *Subscription `json:"subscription"`
+	Invoice      *Invoice      `json:"invoice,omitempty"`
+	PaymentURL   string        `json:"payment_url,omitempty"`
+	Mode         string        `json:"mode"` // "midtrans" | "internal"
+}
+
+type WebhookResult struct {
+	Provider         string `json:"provider"`
+	EventID          string `json:"event_id"`
+	EventType        string `json:"event_type"`
+	Processed        bool   `json:"processed"`
+	AlreadyProcessed bool   `json:"already_processed"`
+}
+
+const gracePeriodDuration = 7 * 24 * time.Hour
 
 func parseFeatures(raw []byte) map[string]bool {
 	out := map[string]bool{}
@@ -253,7 +322,323 @@ func (s *Service) CheckMemberQuota(ctx context.Context, tx pgx.Tx, orgID, exclud
 	return nil
 }
 
-// ChangePlan mengganti paket organisasi secara internal (Tahap 1 sebelum integrasi Midtrans di Tahap 2).
+// Checkout membuat sesi pembayaran via payment gateway (bila dikonfigurasi untuk paket berbayar),
+// atau mengganti paket secara internal untuk downgrade ke Starter / mode development tanpa gateway.
+func (s *Service) Checkout(ctx context.Context, p auth.Principal, planCode string) (*CheckoutResult, error) {
+	planCode = strings.TrimSpace(strings.ToLower(planCode))
+	if planCode != PlanStarter && planCode != PlanGrowth {
+		return nil, ErrInvalidInput
+	}
+	if planCode == PlanStarter || s.defaultGateway == nil {
+		sub, err := s.ChangePlan(ctx, p, planCode)
+		if err != nil {
+			return nil, err
+		}
+		return &CheckoutResult{Subscription: sub, Mode: "internal"}, nil
+	}
+
+	var planName string
+	var priceIDR int64
+	if err := s.db.QueryRow(ctx, `SELECT name, price_idr FROM plans WHERE code = $1`, planCode).Scan(&planName, &priceIDR); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrInvalidInput
+		}
+		return nil, err
+	}
+
+	var curPlan, curStatus string
+	var curCancelAtEnd bool
+	if err := s.db.QueryRow(ctx, `SELECT plan_code, status, cancel_at_period_end
+		FROM organization_subscriptions WHERE organization_id = $1`, p.OrgID).Scan(&curPlan, &curStatus, &curCancelAtEnd); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	// Jika sudah aktif pada paket tujuan dan tidak dijadwalkan batal, tidak perlu membuat tagihan baru.
+	if curPlan == planCode && curStatus == "active" && !curCancelAtEnd {
+		sub, err := s.Get(ctx, p.OrgID)
+		if err != nil {
+			return nil, err
+		}
+		return &CheckoutResult{Subscription: sub, Mode: s.defaultGateway.Name()}, nil
+	}
+
+	var customerEmail, customerName string
+	if err := s.db.QueryRow(ctx, `SELECT email, full_name FROM users WHERE id = $1`, p.UserID).Scan(&customerEmail, &customerName); err != nil {
+		return nil, err
+	}
+
+	now := s.now().UTC()
+	periodEnd := now.AddDate(0, 1, 0)
+	invNo := generateInvoiceNumber(now)
+	finishURL := ""
+	if s.publicURL != "" {
+		finishURL = s.publicURL + "/billing"
+	}
+
+	// Panggil payment gateway di luar transaksi database agar tidak menahan lock/koneksi selama HTTP call.
+	sess, err := s.defaultGateway.CreateCheckout(ctx, CheckoutRequest{
+		InvoiceNumber: invNo,
+		AmountIDR:     priceIDR,
+		PlanCode:      planCode,
+		PlanName:      planName,
+		OrgID:         p.OrgID,
+		CustomerEmail: customerEmail,
+		CustomerName:  customerName,
+		FinishURL:     finishURL,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var res *CheckoutResult
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		var inv Invoice
+		if err := tx.QueryRow(ctx, `INSERT INTO subscription_invoices
+			(organization_id, plan_code, invoice_number, amount_idr, currency, status, period_start, period_end, payment_url, provider, provider_invoice_id)
+			VALUES ($1, $2, $3, $4, 'IDR', 'open', $5, $6, $7, $8, $9)
+			RETURNING id, plan_code, invoice_number, amount_idr, currency, status, period_start, period_end, payment_url, paid_at, provider, created_at`,
+			p.OrgID, planCode, invNo, priceIDR, now, periodEnd, sess.PaymentURL, sess.Provider, sess.ProviderInvoiceID,
+		).Scan(&inv.ID, &inv.PlanCode, &inv.InvoiceNumber, &inv.AmountIDR, &inv.Currency,
+			&inv.Status, &inv.PeriodStart, &inv.PeriodEnd, &inv.PaymentURL, &inv.PaidAt, &inv.Provider, &inv.CreatedAt); err != nil {
+			return err
+		}
+		if err := audit.Record(ctx, tx, audit.Entry{
+			OrgID:             p.OrgID,
+			ActorUserID:       p.UserID,
+			ActorMembershipID: p.MembershipID,
+			Action:            "subscription.checkout_created",
+			EntityType:        "subscription_invoice",
+			EntityID:          inv.ID,
+			Metadata: map[string]any{
+				"plan_code":      planCode,
+				"invoice_number": invNo,
+				"amount_idr":     priceIDR,
+				"provider":       sess.Provider,
+			},
+		}); err != nil {
+			return err
+		}
+		sub, err := s.getWith(ctx, tx, p.OrgID)
+		if err != nil {
+			return err
+		}
+		res = &CheckoutResult{
+			Subscription: sub,
+			Invoice:      &inv,
+			PaymentURL:   sess.PaymentURL,
+			Mode:         sess.Provider,
+		}
+		return nil
+	})
+	return res, err
+}
+
+// HandleWebhook memverifikasi signature webhook payment gateway lalu memprosesnya secara idempoten.
+func (s *Service) HandleWebhook(ctx context.Context, provider string, rawBody []byte) (*WebhookResult, error) {
+	provider = strings.TrimSpace(strings.ToLower(provider))
+	gw, ok := s.gateways[provider]
+	if !ok {
+		return nil, ErrUnknownProvider
+	}
+	ev, err := gw.ParseWebhook(rawBody)
+	if err != nil {
+		return nil, err
+	}
+
+	var result *WebhookResult
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		// 1. Idempotensi: abaikan jika (provider, event_id) sudah pernah diproses.
+		var insertedID string
+		err := tx.QueryRow(ctx, `INSERT INTO billing_webhook_events (provider, event_id, event_type, payload)
+			VALUES ($1, $2, $3, $4::jsonb)
+			ON CONFLICT (provider, event_id) DO NOTHING
+			RETURNING event_id`, ev.Provider, ev.EventID, ev.EventType, string(ev.RawPayload)).Scan(&insertedID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			result = &WebhookResult{
+				Provider:         ev.Provider,
+				EventID:          ev.EventID,
+				EventType:        ev.EventType,
+				Processed:        false,
+				AlreadyProcessed: true,
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+
+		// 2. Kunci baris invoice dan pastikan nominal sesuai.
+		var invID, orgID, invPlan, invStatus string
+		var invAmount int64
+		var periodStart, periodEnd time.Time
+		err = tx.QueryRow(ctx, `SELECT id, organization_id, plan_code, amount_idr, status, period_start, period_end
+			FROM subscription_invoices
+			WHERE provider = $1 AND provider_invoice_id = $2
+			FOR UPDATE`, ev.Provider, ev.ProviderInvoiceID).Scan(
+			&invID, &orgID, &invPlan, &invAmount, &invStatus, &periodStart, &periodEnd)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if ev.GrossAmountIDR != invAmount {
+			return ErrAmountMismatch
+		}
+
+		// 3. Kunci baris langganan organisasi.
+		var curPlan, curStatus string
+		if err := tx.QueryRow(ctx, `SELECT plan_code, status FROM organization_subscriptions
+			WHERE organization_id = $1 FOR UPDATE`, orgID).Scan(&curPlan, &curStatus); err != nil {
+			return err
+		}
+
+		now := s.now().UTC()
+		switch ev.Outcome {
+		case OutcomePaid:
+			if invStatus != "paid" {
+				if _, err := tx.Exec(ctx, `UPDATE subscription_invoices
+					SET status = 'paid', paid_at = $2, updated_at = now()
+					WHERE id = $1`, invID, now); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE organization_subscriptions
+					SET plan_code = $2,
+					    status = 'active',
+					    current_period_start = $3,
+					    current_period_end = $4,
+					    grace_period_ends_at = NULL,
+					    cancel_at_period_end = false,
+					    provider = $5,
+					    updated_at = now()
+					WHERE organization_id = $1`, orgID, invPlan, periodStart, periodEnd, ev.Provider); err != nil {
+					return err
+				}
+				if err := audit.Record(ctx, tx, audit.Entry{
+					OrgID:      orgID,
+					Action:     "subscription.invoice_paid",
+					EntityType: "subscription_invoice",
+					EntityID:   invID,
+					Metadata: map[string]any{
+						"provider":            ev.Provider,
+						"provider_invoice_id": ev.ProviderInvoiceID,
+						"plan_code":           invPlan,
+						"amount_idr":          invAmount,
+						"event_id":            ev.EventID,
+					},
+				}); err != nil {
+					return err
+				}
+				if curPlan != invPlan || curStatus != "active" {
+					if err := audit.Record(ctx, tx, audit.Entry{
+						OrgID:      orgID,
+						Action:     "subscription.plan_change",
+						EntityType: "subscription",
+						EntityID:   orgID,
+						Metadata: map[string]any{
+							"from_plan":   curPlan,
+							"to_plan":     invPlan,
+							"from_status": curStatus,
+							"to_status":   "active",
+							"provider":    ev.Provider,
+							"invoice_id":  invID,
+						},
+					}); err != nil {
+						return err
+					}
+				}
+				if err := s.notifyOrgManagers(ctx, tx, orgID,
+					"subscription.invoice_paid",
+					"Pembayaran langganan berhasil",
+					fmt.Sprintf("Tagihan %s sebesar Rp %d telah lunas. Paket %s kini aktif.", ev.ProviderInvoiceID, invAmount, invPlan),
+					"subscription_invoice", invID,
+				); err != nil {
+					return err
+				}
+			}
+		case OutcomeFailed:
+			if invStatus != "paid" {
+				if _, err := tx.Exec(ctx, `UPDATE subscription_invoices
+					SET status = 'failed', updated_at = now()
+					WHERE id = $1`, invID); err != nil {
+					return err
+				}
+				if err := audit.Record(ctx, tx, audit.Entry{
+					OrgID:      orgID,
+					Action:     "subscription.invoice_failed",
+					EntityType: "subscription_invoice",
+					EntityID:   invID,
+					Metadata: map[string]any{
+						"provider":            ev.Provider,
+						"provider_invoice_id": ev.ProviderInvoiceID,
+						"plan_code":           invPlan,
+						"event_type":          ev.EventType,
+						"event_id":            ev.EventID,
+					},
+				}); err != nil {
+					return err
+				}
+				// Bila organisasi sedang di paket berbayar aktif (mis. perpanjangan gagal), masuk past_due + grace period 7 hari (OQ-02).
+				if curPlan != PlanStarter && curStatus == "active" {
+					graceEnd := now.Add(gracePeriodDuration)
+					if _, err := tx.Exec(ctx, `UPDATE organization_subscriptions
+						SET status = 'past_due', grace_period_ends_at = $2, updated_at = now()
+						WHERE organization_id = $1`, orgID, graceEnd); err != nil {
+						return err
+					}
+					if err := audit.Record(ctx, tx, audit.Entry{
+						OrgID:      orgID,
+						Action:     "subscription.past_due",
+						EntityType: "subscription",
+						EntityID:   orgID,
+						Metadata: map[string]any{
+							"plan_code":            curPlan,
+							"grace_period_ends_at": graceEnd.Format(time.RFC3339),
+							"invoice_id":           invID,
+						},
+					}); err != nil {
+						return err
+					}
+					if err := s.notifyOrgManagers(ctx, tx, orgID,
+						"subscription.past_due",
+						"Pembayaran gagal — masa tenggang 7 hari dimulai",
+						fmt.Sprintf("Pembayaran tagihan %s gagal. Selesaikan sebelum %s agar paket tidak turun ke Starter.",
+							ev.ProviderInvoiceID, graceEnd.Format("02 Jan 2006")),
+						"subscription_invoice", invID,
+					); err != nil {
+						return err
+					}
+				} else {
+					if err := s.notifyOrgManagers(ctx, tx, orgID,
+						"subscription.invoice_failed",
+						"Pembayaran tagihan tidak berhasil",
+						fmt.Sprintf("Pembayaran tagihan %s (%s) tidak berhasil. Anda dapat mencoba ulang dari halaman Langganan.",
+							ev.ProviderInvoiceID, ev.EventType),
+						"subscription_invoice", invID,
+					); err != nil {
+						return err
+					}
+				}
+			}
+		case OutcomePending:
+			// Status tetap 'open'; tidak ada perubahan langganan.
+		}
+
+		result = &WebhookResult{
+			Provider:         ev.Provider,
+			EventID:          ev.EventID,
+			EventType:        ev.EventType,
+			Processed:        true,
+			AlreadyProcessed: false,
+		}
+		return nil
+	})
+	return result, err
+}
+
+// ChangePlan mengganti paket organisasi secara internal (downgrade ke Starter atau mode dev tanpa gateway).
 // Paket enterprise dikelola melalui sales dan tidak dapat dipilih lewat endpoint self-service.
 func (s *Service) ChangePlan(ctx context.Context, p auth.Principal, planCode string) (*Subscription, error) {
 	planCode = strings.TrimSpace(strings.ToLower(planCode))

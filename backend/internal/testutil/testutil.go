@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/procura/procura/backend/internal/config"
@@ -43,8 +44,9 @@ import (
 
 // Pool dibuka untuk tes yang memanggil service langsung (mis. concurrency).
 type Env struct {
-	srv  *httptest.Server
-	Pool *pgxpool.Pool
+	srv          *httptest.Server
+	Pool         *pgxpool.Pool
+	Subscription *subscription.Service
 }
 
 type Actor struct{ Token, Org, Membership string }
@@ -80,6 +82,11 @@ func New(t *testing.T, migrationsDir string) *Env {
 	budgetSvc := budget.NewService(pool)
 	bh := budget.NewHandler(budgetSvc, log)
 	notificationSvc := notification.NewService(pool, true).WithSubscription(subSvc) // email aktif agar baris outbox terbentuk; worker dijalankan tes secara manual
+	subSvc.WithNotifications(accessSvc, func(ctx context.Context, tx pgx.Tx, orgID string, recipients []string, typ, title, body, entityType, entityID string) error {
+		return notificationSvc.Notify(ctx, tx, orgID, recipients, notification.Message{
+			Type: typ, Title: title, Body: body, EntityType: entityType, EntityID: entityID,
+		})
+	})
 	nh := notification.NewHandler(notificationSvc, log)
 	approvalSvc := approval.NewService(pool, accessSvc, budgetSvc, notificationSvc).WithSubscription(subSvc)
 	auph := approval.NewHandler(approvalSvc, log)
@@ -108,7 +115,7 @@ func New(t *testing.T, migrationsDir string) *Env {
 		func(r chi.Router) { atth.Mount(r, ih.Authn) },
 		func(r chi.Router) { subh.Mount(r, ih.Authn, ah.Require) }))
 	t.Cleanup(srv.Close)
-	return &Env{srv: srv, Pool: pool}
+	return &Env{srv: srv, Pool: pool, Subscription: subSvc}
 }
 
 // Call mengirim request ke /api/v1<path>; mengembalikan status, body JSON object (jika ada), dan body mentah.

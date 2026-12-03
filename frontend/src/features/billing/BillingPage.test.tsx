@@ -124,7 +124,7 @@ describe("BillingPage", () => {
             features: mockPlans[1].features,
             usage: { active_members: 7, pending_invitations: 1, max_active_members: 75 },
           };
-          return jsonRes(currentSub);
+          return jsonRes({ subscription: currentSub, mode: "internal" });
         }
         return jsonRes({}, 404);
       }),
@@ -202,5 +202,38 @@ describe("BillingPage", () => {
       }),
     );
     expect(await screen.findByText("Berakhir di akhir periode")).toBeInTheDocument();
+  });
+
+  it("menampilkan banner tautan pembayaran saat checkout mengembalikan payment_url Midtrans", async () => {
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (u: URL | string, init?: RequestInit) => {
+        const path = typeof u === "string" ? u : u.pathname;
+        const method = init?.method ?? "GET";
+        if (path.endsWith("/billing/plans")) return jsonRes({ plans: mockPlans });
+        if (path.endsWith("/billing/subscription")) return jsonRes(starterSub);
+        if (path.endsWith("/billing/invoices")) return jsonRes({ items: [] });
+        if (path.endsWith("/billing/checkout") && method === "POST") {
+          return jsonRes({
+            subscription: starterSub,
+            mode: "midtrans",
+            payment_url: "https://app.sandbox.midtrans.com/snap/v2/vtweb/INV-1",
+          });
+        }
+        return jsonRes({}, 404);
+      }),
+    );
+
+    wrap(<BillingPage />);
+    expect(await screen.findByText("Paket Starter")).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Upgrade ke Growth" }));
+    await user.click(screen.getByRole("button", { name: "Upgrade Sekarang" }));
+
+    const payLink = await screen.findByRole("link", { name: /Lanjutkan Pembayaran/i });
+    expect(payLink).toHaveAttribute("href", "https://app.sandbox.midtrans.com/snap/v2/vtweb/INV-1");
+    expect(openSpy).toHaveBeenCalledWith("https://app.sandbox.midtrans.com/snap/v2/vtweb/INV-1", "_blank", "noopener,noreferrer");
   });
 });

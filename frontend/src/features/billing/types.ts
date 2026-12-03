@@ -48,3 +48,10 @@ export interface SubscriptionInvoice {
   provider: string | null;
   created_at: string;
 }
+
+export interface CheckoutResult {
+  subscription: Subscription;
+  invoice?: SubscriptionInvoice;
+  payment_url?: string;
+  mode: string;
+}

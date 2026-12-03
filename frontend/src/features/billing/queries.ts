@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Page } from "@/lib/types";
-import type { Plan, PlanCode, Subscription, SubscriptionInvoice } from "./types";
+import type { CheckoutResult, Plan, PlanCode, Subscription, SubscriptionInvoice } from "./types";
 
 export const billingKeys = {
   all: ["billing"] as const,
@@ -41,7 +41,7 @@ export function useCheckoutPlan() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (planCode: Exclude<PlanCode, "enterprise">) =>
-      api<Subscription>("/billing/checkout", {
+      api<CheckoutResult>("/billing/checkout", {
         method: "POST",
         body: { plan_code: planCode },
       }),

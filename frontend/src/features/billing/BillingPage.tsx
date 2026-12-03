@@ -76,6 +76,7 @@ export function BillingPage() {
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [pendingPlan, setPendingPlan] = useState<Exclude<PlanCode, "enterprise"> | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [pendingPaymentUrl, setPendingPaymentUrl] = useState<string | null>(null);
 
   const subQ = useSubscription(true);
   const plansQ = usePlans();
@@ -104,8 +105,15 @@ export function BillingPage() {
   async function onConfirmPlanChange() {
     if (!pendingPlan) return;
     try {
-      await checkout.mutateAsync(pendingPlan);
-      toast.success(pendingPlan === "growth" ? "Paket berhasil ditingkatkan ke Growth." : "Paket berhasil diubah ke Starter.");
+      const res = await checkout.mutateAsync(pendingPlan);
+      if (res.payment_url) {
+        setPendingPaymentUrl(res.payment_url);
+        toast.success("Sesi pembayaran Midtrans dibuat. Silakan selesaikan pembayaran pada tautan yang tersedia.");
+        window.open(res.payment_url, "_blank", "noopener,noreferrer");
+      } else {
+        setPendingPaymentUrl(null);
+        toast.success(pendingPlan === "growth" ? "Paket berhasil ditingkatkan ke Growth." : "Paket berhasil diubah ke Starter.");
+      }
       setPendingPlan(null);
     } catch (err) {
       toast.error(errorMessage(err));
@@ -128,6 +136,25 @@ export function BillingPage() {
         title="Langganan & Billing"
         description="Kelola paket langganan organisasi, pantau kuota anggota, dan lihat riwayat tagihan."
       />
+
+      {pendingPaymentUrl && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/40 bg-primary/5 px-4 py-3 text-sm"
+        >
+          <div>
+            <p className="font-medium">Menunggu pembayaran Midtrans</p>
+            <p className="text-xs text-muted-foreground">
+              Selesaikan pembayaran pada halaman Midtrans. Paket akan aktif otomatis setelah pembayaran terkonfirmasi.
+            </p>
+          </div>
+          <Button asChild size="sm">
+            <a href={pendingPaymentUrl} target="_blank" rel="noreferrer">
+              Lanjutkan Pembayaran <ExternalLink className="size-3.5" />
+            </a>
+          </Button>
+        </div>
+      )}
 
       {/* Kartu Paket Aktif */}
       <Card>

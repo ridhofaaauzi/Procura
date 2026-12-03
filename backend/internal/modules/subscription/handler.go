@@ -2,6 +2,7 @@ package subscription
 
 import (
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 
@@ -23,6 +24,9 @@ func NewHandler(svc *Service, log *slog.Logger) *Handler {
 // Mount mendaftarkan endpoint billing pada router /api/v1.
 // Melihat daftar paket publik cukup Bearer; melihat & mengelola langganan mensyaratkan org.manage (OQ-03).
 func (h *Handler) Mount(r chi.Router, authn func(http.Handler) http.Handler, require func(code string) func(http.Handler) http.Handler) {
+	// Webhook payment gateway: publik (tanpa Bearer), wajib verifikasi signature HMAC/SHA-512.
+	r.Post("/webhooks/billing/{provider}", h.webhook)
+
 	r.Group(func(g chi.Router) {
 		g.Use(authn)
 		g.Get("/billing/plans", h.listPlans)
@@ -54,8 +58,20 @@ func (h *Handler) checkout(w http.ResponseWriter, r *http.Request) {
 	if !httpx.Decode(w, r, &in) {
 		return
 	}
-	sub, err := h.svc.ChangePlan(r.Context(), p, in.PlanCode)
-	h.respond(w, r, http.StatusOK, sub, err)
+	res, err := h.svc.Checkout(r.Context(), p, in.PlanCode)
+	h.respond(w, r, http.StatusOK, res, err)
+}
+
+func (h *Handler) webhook(w http.ResponseWriter, r *http.Request) {
+	provider := chi.URLParam(r, "provider")
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		httpx.Error(w, r, http.StatusBadRequest, "bad_request", "body webhook tidak dapat dibaca")
+		return
+	}
+	res, err := h.svc.HandleWebhook(r.Context(), provider, raw)
+	h.respond(w, r, http.StatusOK, res, err)
 }
 
 func (h *Handler) cancel(w http.ResponseWriter, r *http.Request) {
@@ -97,6 +113,14 @@ func MapError(w http.ResponseWriter, r *http.Request, err error) bool {
 		httpx.Error(w, r, http.StatusForbidden, "plan_feature_unavailable", err.Error())
 	case errors.Is(err, ErrMemberQuotaExceeded):
 		httpx.Error(w, r, http.StatusConflict, "plan_limit_exceeded", err.Error())
+	case errors.Is(err, ErrInvalidSignature):
+		httpx.Error(w, r, http.StatusUnauthorized, "invalid_signature", err.Error())
+	case errors.Is(err, ErrUnknownProvider):
+		httpx.Error(w, r, http.StatusNotFound, "unknown_provider", err.Error())
+	case errors.Is(err, ErrAmountMismatch):
+		httpx.Error(w, r, http.StatusUnprocessableEntity, "amount_mismatch", err.Error())
+	case errors.Is(err, ErrGatewayUnavailable):
+		httpx.Error(w, r, http.StatusBadGateway, "payment_gateway_error", err.Error())
 	case errors.Is(err, ErrNotFound):
 		httpx.Error(w, r, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, ErrInvalidState):
