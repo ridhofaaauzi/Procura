@@ -43,7 +43,8 @@ func TestPermissionEnforcement(t *testing.T) {
 	if st, _, _ := e.Call(t, "GET", "/vendors", fin.Token, nil); st != 403 {
 		t.Fatalf("finance baca want 403, got %d", st)
 	}
-	// grant override memberi akses baca
+	// grant override memberi akses baca (butuh fitur custom_rbac pada paket Growth)
+	e.UpgradeToGrowth(t, owner)
 	if st, _, _ := e.Call(t, "PUT", "/members/"+fin.Membership+"/overrides/vendor.read", owner.Token, map[string]string{"effect": "grant"}); st != 204 {
 		t.Fatal("grant gagal")
 	}

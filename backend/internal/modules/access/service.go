@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/procura/procura/backend/internal/modules/audit"
+	"github.com/procura/procura/backend/internal/modules/subscription"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/dbx"
 )
@@ -26,9 +27,18 @@ var (
 	ErrInvalidInput = errors.New("input tidak valid")
 )
 
-type Service struct{ db *pgxpool.Pool }
+type Service struct {
+	db  *pgxpool.Pool
+	sub *subscription.Service
+}
 
 func NewService(db *pgxpool.Pool) *Service { return &Service{db: db} }
+
+// WithSubscription memasang penegakan fitur paket (custom_rbac) untuk kustomisasi role dan override permission.
+func (s *Service) WithSubscription(sub *subscription.Service) *Service {
+	s.sub = sub
+	return s
+}
 
 // Effective menghitung permission efektif dari komponennya (fungsi murni, mudah diuji).
 func Effective(rolePerms, grants, denies []string) map[string]bool {
@@ -275,6 +285,11 @@ func (s *Service) ListRoles(ctx context.Context, orgID string) ([]Role, error) {
 // SetRolePermissions mengganti permission sebuah role. Role owner tidak dapat diubah, dan
 // pemanggil hanya boleh menambahkan permission yang ia miliki.
 func (s *Service) SetRolePermissions(ctx context.Context, p auth.Principal, roleID string, perms []string) error {
+	if s.sub != nil {
+		if err := s.sub.RequireFeature(ctx, p.OrgID, subscription.FeatureCustomRBAC); err != nil {
+			return err
+		}
+	}
 	if !dbx.IsUUID(roleID) {
 		return ErrNotFound
 	}
@@ -461,6 +476,11 @@ func (s *Service) MemberPermissions(ctx context.Context, orgID, membershipID str
 // SetOverride membuat/mengubah grant atau deny. Owner tidak dapat di-override; grant hanya
 // untuk permission yang dimiliki pemanggil.
 func (s *Service) SetOverride(ctx context.Context, p auth.Principal, membershipID, permission, effect string) error {
+	if s.sub != nil {
+		if err := s.sub.RequireFeature(ctx, p.OrgID, subscription.FeatureCustomRBAC); err != nil {
+			return err
+		}
+	}
 	if effect != "grant" && effect != "deny" {
 		return ErrInvalidInput
 	}

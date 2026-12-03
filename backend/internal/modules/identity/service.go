@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/procura/procura/backend/internal/modules/audit"
+	"github.com/procura/procura/backend/internal/modules/subscription"
 	"github.com/procura/procura/backend/internal/platform/auth"
 )
 
@@ -54,6 +55,7 @@ type Service struct {
 	db     *pgxpool.Pool
 	tokens *auth.TokenIssuer
 	now    func() time.Time
+	sub    *subscription.Service
 
 	maxFailures int           // login gagal berturut-turut sebelum akun dikunci; 0 = nonaktif
 	lockout     time.Duration // lama penguncian
@@ -82,6 +84,12 @@ func (s *Service) WithInvitationDelivery(d InviteDelivery) *Service {
 // WithLockout mengaktifkan penguncian akun sementara setelah max login gagal berturut-turut.
 func (s *Service) WithLockout(max int, d time.Duration) *Service {
 	s.maxFailures, s.lockout = max, d
+	return s
+}
+
+// WithSubscription memasang penegakan kuota anggota berdasarkan paket langganan organisasi.
+func (s *Service) WithSubscription(sub *subscription.Service) *Service {
+	s.sub = sub
 	return s
 }
 
@@ -175,6 +183,11 @@ func (s *Service) createOrganization(ctx context.Context, tx dbtx, name string) 
 			SELECT $1, $2, permission_code FROM role_template_permissions WHERE role_code=$3`, orgID, id, r.Code); err != nil {
 			return
 		}
+	}
+	// Setiap organisasi baru otomatis mulai pada paket Starter aktif (OQ-04).
+	if _, err = tx.Exec(ctx, `INSERT INTO organization_subscriptions (organization_id, plan_code, status)
+		VALUES ($1, 'starter', 'active')`, orgID); err != nil {
+		return
 	}
 	return
 }
@@ -500,6 +513,11 @@ func (s *Service) CreateInvitation(ctx context.Context, p auth.Principal, email,
 	// undangan pending yang sudah kedaluwarsa tidak boleh menghalangi undangan baru
 	_, _ = s.db.Exec(ctx, `UPDATE invitations SET status='expired' WHERE organization_id=$1 AND email=$2 AND status='pending' AND expires_at<=now()`, p.OrgID, email)
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if s.sub != nil {
+			if err := s.sub.CheckMemberQuota(ctx, tx, p.OrgID, ""); err != nil {
+				return err
+			}
+		}
 		if err := tx.QueryRow(ctx, `INSERT INTO invitations (organization_id, email, role_id, token_hash, invited_by, expires_at)
 			VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, p.OrgID, email, roleID, hashToken(token), p.MembershipID, inv.ExpiresAt).Scan(&inv.ID); err != nil {
 			if isUnique(err) {
@@ -582,6 +600,11 @@ func (s *Service) AcceptInvitation(ctx context.Context, in AcceptInput, meta Met
 		}
 		if status != "pending" || !expires.After(s.now()) {
 			return ErrInvalidToken
+		}
+		if s.sub != nil {
+			if err := s.sub.CheckMemberQuota(ctx, tx, orgID, invID); err != nil {
+				return err
+			}
 		}
 
 		var userID string

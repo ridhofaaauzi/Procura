@@ -83,8 +83,20 @@ export function PageHeader({
   );
 }
 
+export function isPlanError(err: unknown): boolean {
+  return err instanceof ApiError && (err.code === "plan_limit_exceeded" || err.code === "plan_feature_unavailable");
+}
+
 export function errorMessage(err: unknown): string {
-  if (err instanceof ApiError) return err.message;
+  if (err instanceof ApiError) {
+    if (err.code === "plan_limit_exceeded") {
+      return err.message || "Kuota anggota paket Anda telah penuh. Silakan upgrade paket di halaman Langganan.";
+    }
+    if (err.code === "plan_feature_unavailable") {
+      return err.message || "Fitur ini tersedia pada paket Growth atau Enterprise. Silakan upgrade di halaman Langganan.";
+    }
+    return err.message;
+  }
   return "Terjadi kesalahan. Periksa koneksi Anda lalu coba lagi.";
 }
 
@@ -92,6 +104,8 @@ export function errorMessage(err: unknown): string {
 // meminta akses (403), atau data memang tidak ada/sudah tidak dapat diakses (404).
 export function errorTitle(error: unknown): string | null {
   if (!(error instanceof ApiError)) return null;
+  if (error.code === "plan_limit_exceeded") return "Kuota paket tercapai";
+  if (error.code === "plan_feature_unavailable") return "Fitur memerlukan paket lebih tinggi";
   if (error.status === 403) return "Anda tidak memiliki akses";
   if (error.status === 404) return "Data tidak ditemukan";
   if (error.status === 0 || error.status >= 500) return "Gagal memuat data";
@@ -101,11 +115,17 @@ export function errorTitle(error: unknown): string | null {
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const title = errorTitle(error);
   const retryable = !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
+  const planErr = isPlanError(error);
   return (
     <div role="alert" className="flex flex-col items-center gap-3 rounded-lg border border-dashed p-10 text-center">
       <AlertCircle className="size-8 text-destructive" />
       {title && <p className="font-medium">{title}</p>}
       {errorMessage(error).toLowerCase() !== title?.toLowerCase() && <p className="text-sm">{errorMessage(error)}</p>}
+      {planErr && (
+        <Button asChild size="sm">
+          <Link to="/billing">Lihat Pilihan Paket</Link>
+        </Button>
+      )}
       {onRetry && retryable && (
         <Button variant="outline" size="sm" onClick={onRetry}>
           Coba lagi

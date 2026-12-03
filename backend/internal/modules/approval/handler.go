@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/procura/procura/backend/internal/modules/subscription"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/httpx"
 )
@@ -132,6 +133,9 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 // MapError menulis respons untuk error domain approval; false bila bukan error approval.
 // Dipakai juga oleh modul PR karena submit/cancel memanggil mesin approval.
 func MapError(w http.ResponseWriter, r *http.Request, err error) bool {
+	if subscription.MapError(w, r, err) {
+		return true
+	}
 	switch {
 	case errors.Is(err, ErrNotFound):
 		httpx.Error(w, r, http.StatusNotFound, "not_found", err.Error())

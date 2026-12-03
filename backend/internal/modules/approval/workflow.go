@@ -18,6 +18,7 @@ import (
 	"github.com/procura/procura/backend/internal/modules/audit"
 	"github.com/procura/procura/backend/internal/modules/budget"
 	"github.com/procura/procura/backend/internal/modules/notification"
+	"github.com/procura/procura/backend/internal/modules/subscription"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/dbx"
 )
@@ -55,10 +56,17 @@ type Service struct {
 	perms  Permissions
 	budget *budget.Service
 	notify *notification.Service
+	sub    *subscription.Service
 }
 
 func NewService(db *pgxpool.Pool, perms Permissions, b *budget.Service, n *notification.Service) *Service {
 	return &Service{db: db, perms: perms, budget: b, notify: n}
+}
+
+// WithSubscription memasang penegakan fitur paket (workflow_override) untuk override workflow per departemen.
+func (s *Service) WithSubscription(sub *subscription.Service) *Service {
+	s.sub = sub
+	return s
 }
 
 type ApproverInput struct {
@@ -156,6 +164,11 @@ func (s *Service) stages(ctx context.Context, orgID, workflowID string) ([]Stage
 
 // Save mengganti seluruh stage workflow default (deptID nil) atau override departemen. Versi bertambah tiap simpan.
 func (s *Service) Save(ctx context.Context, p auth.Principal, deptID *string, in SaveInput) (*Workflow, error) {
+	if deptID != nil && s.sub != nil {
+		if err := s.sub.RequireFeature(ctx, p.OrgID, subscription.FeatureWorkflowOverride); err != nil {
+			return nil, err
+		}
+	}
 	if len(in.Stages) < 1 || len(in.Stages) > maxStages {
 		return nil, ErrInvalidInput
 	}

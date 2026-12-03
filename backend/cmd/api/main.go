@@ -25,6 +25,7 @@ import (
 	"github.com/procura/procura/backend/internal/modules/po"
 	"github.com/procura/procura/backend/internal/modules/pr"
 	"github.com/procura/procura/backend/internal/modules/quotation"
+	"github.com/procura/procura/backend/internal/modules/subscription"
 	"github.com/procura/procura/backend/internal/modules/vendor"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/database"
@@ -60,11 +61,14 @@ func run() error {
 	defer pool.Close()
 
 	tokens := auth.NewTokenIssuer(cfg.JWTSecret, 15*time.Minute)
-	accessSvc := access.NewService(pool)
+	subSvc := subscription.NewService(pool)
+	subHandler := subscription.NewHandler(subSvc, log)
+	accessSvc := access.NewService(pool).WithSubscription(subSvc)
 	accessHandler := access.NewHandler(accessSvc, log)
 	// Undangan: token dikirim lewat email (outbox + worker) dan tidak pernah dikembalikan di respons, kecuali
 	// pengembangan lokal (APP_ENV=development) tanpa SMTP. Di luar itu tanpa SMTP, undangan ditolak (503).
 	identitySvc := identity.NewService(pool, tokens).
+		WithSubscription(subSvc).
 		WithLockout(cfg.LoginMaxFailures, cfg.LoginLockoutDuration).
 		WithInvitationDelivery(identity.InviteDelivery{Email: cfg.SMTPEnabled(),
 			ExposeToken: !cfg.SMTPEnabled() && cfg.Env == "development", PublicURL: cfg.AppPublicURL})
@@ -77,9 +81,9 @@ func run() error {
 	vendorHandler := vendor.NewHandler(vendor.NewService(pool), log)
 	budgetSvc := budget.NewService(pool)
 	budgetHandler := budget.NewHandler(budgetSvc, log)
-	notificationSvc := notification.NewService(pool, cfg.SMTPEnabled())
+	notificationSvc := notification.NewService(pool, cfg.SMTPEnabled()).WithSubscription(subSvc)
 	notificationHandler := notification.NewHandler(notificationSvc, log)
-	approvalSvc := approval.NewService(pool, accessSvc, budgetSvc, notificationSvc)
+	approvalSvc := approval.NewService(pool, accessSvc, budgetSvc, notificationSvc).WithSubscription(subSvc)
 	approvalHandler := approval.NewHandler(approvalSvc, log)
 	prHandler := pr.NewHandler(pr.NewService(pool, accessSvc, approvalSvc), log)
 	quotationHandler := quotation.NewHandler(quotation.NewService(pool), log)
@@ -111,6 +115,7 @@ func run() error {
 				notificationHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
 				dashboardHandler.Mount(r, identityHandler.Authn)
 				attachmentHandler.Mount(r, identityHandler.Authn)
+				subHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
 			}),
 		// Batas koneksi: cegah slowloris dan koneksi menggantung; WriteTimeout > RequestTimeout agar respons error sempat terkirim.
 		ReadHeaderTimeout: 5 * time.Second,

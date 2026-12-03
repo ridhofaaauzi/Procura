@@ -1,6 +1,6 @@
 import { Suspense, useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { Building2, LogOut, Menu, Moon, Sun } from "lucide-react";
+import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { AlertTriangle, Building2, LogOut, Menu, Moon, Sun } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -10,9 +10,10 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { OptionSelect } from "@/components/OptionSelect";
 import { useAuth } from "@/providers/auth";
 import { NAV_ITEMS, groupNav } from "@/lib/navigation";
-import { canAny } from "@/lib/permissions";
+import { PERM, canAny } from "@/lib/permissions";
 import { useTheme } from "@/providers/theme";
 import { cn } from "@/lib/utils";
+import { useSubscription } from "@/features/billing/queries";
 import { useUnreadCount } from "@/features/notification/queries";
 
 const ROLE_LABEL: Record<string, string> = {
@@ -180,6 +181,29 @@ function SidebarContent({ onNavigate }: NavProps) {
   );
 }
 
+function PastDueBanner() {
+  const { can } = useAuth();
+  const canManageBilling = can(PERM.ORG_MANAGE);
+  const { data: sub } = useSubscription(canManageBilling);
+
+  if (!canManageBilling || sub?.status !== "past_due") return null;
+
+  return (
+    <div
+      role="alert"
+      className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+    >
+      <div className="flex items-center gap-2">
+        <AlertTriangle className="size-4 shrink-0" />
+        <span>Pembayaran langganan tertunggak. Segera selesaikan agar fitur lanjutan tidak turun ke paket Starter.</span>
+      </div>
+      <Button asChild size="sm" variant="outline" className="h-7 border-amber-400 bg-transparent text-amber-950 hover:bg-amber-100 dark:border-amber-700 dark:text-amber-100 dark:hover:bg-amber-900/50">
+        <Link to="/billing">Kelola Langganan</Link>
+      </Button>
+    </div>
+  );
+}
+
 export function Layout() {
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -212,6 +236,7 @@ export function Layout() {
           <ThemeToggle />
         </header>
         <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 p-4 md:p-8">
+          <PastDueBanner />
           <ErrorBoundary>
             <Suspense fallback={<PageSkeleton />}>
               <Outlet />

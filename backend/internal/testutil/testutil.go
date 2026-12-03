@@ -34,6 +34,7 @@ import (
 	"github.com/procura/procura/backend/internal/modules/po"
 	"github.com/procura/procura/backend/internal/modules/pr"
 	"github.com/procura/procura/backend/internal/modules/quotation"
+	"github.com/procura/procura/backend/internal/modules/subscription"
 	"github.com/procura/procura/backend/internal/modules/vendor"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/database"
@@ -67,18 +68,20 @@ func New(t *testing.T, migrationsDir string) *Env {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	tokens := auth.NewTokenIssuer("test-secret-test-secret-test-secret-1", 5*time.Minute)
-	accessSvc := access.NewService(pool)
+	subSvc := subscription.NewService(pool)
+	subh := subscription.NewHandler(subSvc, log)
+	accessSvc := access.NewService(pool).WithSubscription(subSvc)
 	ah := access.NewHandler(accessSvc, log)
 	// Mode produksi: token undangan dikirim lewat outbox email dan tidak pernah ada di respons API.
-	idSvc := identity.NewService(pool, tokens).WithInvitationDelivery(identity.InviteDelivery{Email: true})
+	idSvc := identity.NewService(pool, tokens).WithSubscription(subSvc).WithInvitationDelivery(identity.InviteDelivery{Email: true})
 	ih := identity.NewHandler(idSvc, tokens, log, ah)
 	dh := department.NewHandler(department.NewService(pool), log)
 	vh := vendor.NewHandler(vendor.NewService(pool), log)
 	budgetSvc := budget.NewService(pool)
 	bh := budget.NewHandler(budgetSvc, log)
-	notificationSvc := notification.NewService(pool, true) // email aktif agar baris outbox terbentuk; worker dijalankan tes secara manual
+	notificationSvc := notification.NewService(pool, true).WithSubscription(subSvc) // email aktif agar baris outbox terbentuk; worker dijalankan tes secara manual
 	nh := notification.NewHandler(notificationSvc, log)
-	approvalSvc := approval.NewService(pool, accessSvc, budgetSvc, notificationSvc)
+	approvalSvc := approval.NewService(pool, accessSvc, budgetSvc, notificationSvc).WithSubscription(subSvc)
 	auph := approval.NewHandler(approvalSvc, log)
 	ph := pr.NewHandler(pr.NewService(pool, accessSvc, approvalSvc), log)
 	qh := quotation.NewHandler(quotation.NewService(pool), log)
@@ -102,7 +105,8 @@ func New(t *testing.T, migrationsDir string) *Env {
 		func(r chi.Router) { poh.Mount(r, ih.Authn, ah.Require) },
 		func(r chi.Router) { nh.Mount(r, ih.Authn, ah.Require) },
 		func(r chi.Router) { dbh.Mount(r, ih.Authn) },
-		func(r chi.Router) { atth.Mount(r, ih.Authn) }))
+		func(r chi.Router) { atth.Mount(r, ih.Authn) },
+		func(r chi.Router) { subh.Mount(r, ih.Authn, ah.Require) }))
 	t.Cleanup(srv.Close)
 	return &Env{srv: srv, Pool: pool}
 }
@@ -239,6 +243,15 @@ func (e *Env) Register(t *testing.T, org string) Actor {
 		t.Fatalf("register: %d %s", st, raw)
 	}
 	return e.member(t, m["access_token"].(string), m["organization_id"].(string))
+}
+
+// UpgradeToGrowth menaikkan paket organisasi ke Growth untuk tes yang menguji fitur lanjutan (workflow override, RBAC kustom, email).
+func (e *Env) UpgradeToGrowth(t *testing.T, owner Actor) {
+	t.Helper()
+	st, _, raw := e.Call(t, "POST", "/billing/checkout", owner.Token, map[string]string{"plan_code": "growth"})
+	if st != 200 {
+		t.Fatalf("upgrade growth: %d %s", st, raw)
+	}
 }
 
 // Invite menambahkan anggota baru ke organisasi owner dengan role tertentu. Alur memakai jalur produksi:

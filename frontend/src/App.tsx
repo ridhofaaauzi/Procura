@@ -26,6 +26,7 @@ const BudgetDetailPage = page(() => import("@/features/budget/BudgetDetailPage")
 const WorkflowsPage = page(() => import("@/features/workflow/WorkflowsPage"), "WorkflowsPage");
 const MembersPage = page(() => import("@/features/member/MembersPage"), "MembersPage");
 const RolesPage = page(() => import("@/features/member/RolesPage"), "RolesPage");
+const BillingPage = page(() => import("@/features/billing/BillingPage"), "BillingPage");
 const VendorsPage = page(() => import("@/features/vendor/VendorsPage"), "VendorsPage");
 const POListPage = page(() => import("@/features/po/POListPage"), "POListPage");
 const PODetailPage = page(() => import("@/features/po/PODetailPage"), "PODetailPage");
@@ -78,6 +79,7 @@ export function App() {
           <Route path="/workflows" element={guarded(ACCESS.workflowManage, <WorkflowsPage />)} />
           <Route path="/members" element={guarded(ACCESS.memberRead, <MembersPage />)} />
           <Route path="/roles" element={guarded(ACCESS.roleManage, <RolesPage />)} />
+          <Route path="/billing" element={guarded(ACCESS.orgManage, <BillingPage />)} />
           <Route path="/vendors" element={guarded(ACCESS.vendorRead, <VendorsPage />)} />
           <Route path="/purchase-orders" element={guarded(ACCESS.poRead, <POListPage />)} />
           <Route path="/purchase-orders/:id" element={guarded(ACCESS.poRead, <PODetailPage />)} />

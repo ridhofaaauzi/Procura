@@ -110,7 +110,8 @@ func TestPermissions(t *testing.T) {
 			}
 		}
 	}
-	// read-only lewat grant override: boleh baca, tidak boleh ubah
+	// read-only lewat grant override: boleh baca, tidak boleh ubah (butuh fitur custom_rbac pada paket Growth)
+	w.e.UpgradeToGrowth(t, w.owner)
 	w.e.Call(t, "PUT", "/members/"+w.fin.Membership+"/overrides/quotation.read", w.owner.Token, map[string]string{"effect": "grant"})
 	if st, _, _ := w.e.Call(t, "GET", "/quotations/"+q, w.fin.Token, nil); st != 200 {
 		t.Fatalf("grant read want 200, got %d", st)

@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/procura/procura/backend/internal/modules/audit"
+	"github.com/procura/procura/backend/internal/modules/subscription"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/dbx"
 )
@@ -29,12 +30,19 @@ var (
 type Service struct {
 	db           *pgxpool.Pool
 	emailEnabled bool
+	sub          *subscription.Service
 }
 
 // NewService: emailEnabled = true membuat baris pengiriman email untuk setiap notifikasi baru
 // (diproses worker); false = hanya in-app.
 func NewService(db *pgxpool.Pool, emailEnabled bool) *Service {
 	return &Service{db: db, emailEnabled: emailEnabled}
+}
+
+// WithSubscription memasang pengecekan fitur paket (email_notifications) sebelum membuat outbox email.
+func (s *Service) WithSubscription(sub *subscription.Service) *Service {
+	s.sub = sub
+	return s
 }
 
 type Message struct {
@@ -91,6 +99,15 @@ func (s *Service) Notify(ctx context.Context, tx pgx.Tx, orgID string, recipient
 	}
 	if !s.emailEnabled || len(created) == 0 {
 		return nil
+	}
+	if s.sub != nil {
+		ok, err := s.sub.HasFeatureTx(ctx, tx, orgID, subscription.FeatureEmailNotifications)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return nil
+		}
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO notification_deliveries (organization_id, notification_id, channel)
 		SELECT $1, n, 'email' FROM unnest($2::uuid[]) AS n`, orgID, created)

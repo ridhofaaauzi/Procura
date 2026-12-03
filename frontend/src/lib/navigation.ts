@@ -1,4 +1,4 @@
-import { Bell, Building2, ClipboardCheck, FileText, GitBranch, LayoutDashboard, Shield, ShoppingCart, Store, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Bell, Building2, ClipboardCheck, CreditCard, FileText, GitBranch, LayoutDashboard, Shield, ShoppingCart, Store, Users, Wallet, type LucideIcon } from "lucide-react";
 import { ACCESS, type Permission } from "./permissions";
 
 export interface NavItem {
@@ -24,6 +24,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/workflows", label: "Workflow approval", icon: GitBranch, access: ACCESS.workflowManage, group: "Administrasi" },
   { to: "/members", label: "Anggota", icon: Users, access: ACCESS.memberRead, group: "Administrasi" },
   { to: "/roles", label: "Role & Permission", icon: Shield, access: ACCESS.roleManage, group: "Administrasi" },
+  { to: "/billing", label: "Langganan", icon: CreditCard, access: ACCESS.orgManage, group: "Administrasi" },
 ];
 
 // Mengelompokkan menu berdasarkan `group` dengan mempertahankan urutan kemunculan; tanpa group = "" (utama).

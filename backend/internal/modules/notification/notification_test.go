@@ -32,6 +32,7 @@ func newWorld(t *testing.T, org string) *world {
 	t.Helper()
 	e := testutil.New(t, migrations)
 	w := &world{e: e, owner: e.Register(t, org)}
+	e.UpgradeToGrowth(t, w.owner) // notifikasi email & custom RBAC tersedia mulai paket Growth
 	w.req = e.Invite(t, w.owner, "requester")
 	w.m1, w.m2 = e.Invite(t, w.owner, "dept_manager"), e.Invite(t, w.owner, "dept_manager")
 	w.proc = e.Invite(t, w.owner, "procurement")

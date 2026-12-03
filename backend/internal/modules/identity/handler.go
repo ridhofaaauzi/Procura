@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/procura/procura/backend/internal/modules/subscription"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/httpx"
 )
@@ -182,6 +183,9 @@ func (h *Handler) respond(w http.ResponseWriter, r *http.Request, okStatus int, 
 }
 
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if subscription.MapError(w, r, err) {
+		return
+	}
 	status, code := http.StatusInternalServerError, "internal_error"
 	switch {
 	case errors.Is(err, ErrInvalidInput):

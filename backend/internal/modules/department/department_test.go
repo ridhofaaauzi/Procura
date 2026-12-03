@@ -40,7 +40,8 @@ func TestPermissionEnforcement(t *testing.T) {
 	if st, _, _ := e.Call(t, "PATCH", "/departments/"+id, fin.Token, map[string]string{"name": "Y"}); st != 403 {
 		t.Fatalf("finance ubah want 403, got %d", st)
 	}
-	// deny override pada department.read menutup akses baca
+	// deny override pada department.read menutup akses baca (butuh fitur custom_rbac pada paket Growth)
+	e.UpgradeToGrowth(t, owner)
 	if st, _, _ := e.Call(t, "PUT", "/members/"+req.Membership+"/overrides/department.read", owner.Token, map[string]string{"effect": "deny"}); st != 204 {
 		t.Fatal("deny gagal")
 	}

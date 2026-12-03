@@ -401,7 +401,8 @@ func TestVisibilityOwnershipAndTenantIsolation(t *testing.T) {
 	if st, _, _ := w.create(t, w.req, map[string]any{"department_id": other.dept, "title": "X"}); st != 422 {
 		t.Fatalf("departemen lintas organisasi want 422, got %d", st)
 	}
-	// deny pr.read menutup akses baca walau pr.create masih ada (RequireAny)
+	// deny pr.read menutup akses baca walau pr.create masih ada (RequireAny; butuh custom_rbac pada paket Growth)
+	w.e.UpgradeToGrowth(t, w.owner)
 	w.e.Call(t, "PUT", "/members/"+w.req.Membership+"/overrides/pr.read", w.owner.Token, map[string]string{"effect": "deny"})
 	if st, _, _ := w.e.Call(t, "GET", "/purchase-requests", w.req.Token, nil); st != 403 {
 		t.Fatalf("setelah deny pr.read want 403, got %d", st)

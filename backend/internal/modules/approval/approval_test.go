@@ -204,6 +204,7 @@ func TestWorkflowConfiguration(t *testing.T) {
 		t.Fatalf("v2: %v", v2)
 	}
 
+	w.e.UpgradeToGrowth(t, w.owner)
 	st, ov, raw := w.e.Call(t, "PUT", "/workflows/departments/"+w.dept, w.owner.Token, map[string]any{"stages": []any{stage("Khusus", w.m2)}})
 	if st != 200 || ov["department_id"] != w.dept || ov["department_name"] != "Dept OPS" {
 		t.Fatalf("override: %d %s", st, raw)
@@ -262,7 +263,8 @@ func TestSubmitRequiresWorkflowAndApprover(t *testing.T) {
 		t.Fatalf("cycle: %+v", cs)
 	}
 
-	// override departemen menang atas default; manajer departemen diresolusi saat submit
+	// override departemen menang atas default; manajer departemen diresolusi saat submit (butuh workflow_override pada Growth)
+	w.e.UpgradeToGrowth(t, w.owner)
 	w.e.Call(t, "PATCH", "/departments/"+w.dept, w.owner.Token, map[string]any{"manager_membership_id": w.m2.Membership})
 	w.budget(t, 100000)
 	w.workflow(t, stage("Default", w.m3))
