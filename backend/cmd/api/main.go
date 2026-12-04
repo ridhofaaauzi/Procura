@@ -23,6 +23,7 @@ import (
 	"github.com/procura/procura/backend/internal/modules/department"
 	"github.com/procura/procura/backend/internal/modules/identity"
 	"github.com/procura/procura/backend/internal/modules/notification"
+	"github.com/procura/procura/backend/internal/modules/platformadmin"
 	"github.com/procura/procura/backend/internal/modules/po"
 	"github.com/procura/procura/backend/internal/modules/pr"
 	"github.com/procura/procura/backend/internal/modules/quotation"
@@ -62,6 +63,9 @@ func run() error {
 	defer pool.Close()
 
 	tokens := auth.NewTokenIssuer(cfg.JWTSecret, 15*time.Minute)
+	platformTokens := auth.NewPlatformTokenIssuer(cfg.JWTSecret, 10*time.Minute)
+	platformAdminSvc := platformadmin.NewService(pool, platformTokens).WithLockout(cfg.LoginMaxFailures, cfg.LoginLockoutDuration)
+	platformAdminHandler := platformadmin.NewHandler(platformAdminSvc, platformTokens, log)
 	subSvc := subscription.NewService(pool).WithAllowInternalPaidUpgrade(!cfg.IsProduction())
 	if cfg.MidtransEnabled() {
 		subSvc.WithGateway(subscription.NewMidtransGateway(cfg.MidtransServerKey, cfg.MidtransIsProduction), cfg.AppPublicURL)
@@ -128,6 +132,7 @@ func run() error {
 				dashboardHandler.Mount(r, identityHandler.Authn)
 				attachmentHandler.Mount(r, identityHandler.Authn)
 				subHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
+				platformAdminHandler.Mount(r)
 			}),
 		// Batas koneksi: cegah slowloris dan koneksi menggantung; WriteTimeout > RequestTimeout agar respons error sempat terkirim.
 		ReadHeaderTimeout: 5 * time.Second,

@@ -32,6 +32,7 @@ import (
 	"github.com/procura/procura/backend/internal/modules/department"
 	"github.com/procura/procura/backend/internal/modules/identity"
 	"github.com/procura/procura/backend/internal/modules/notification"
+	"github.com/procura/procura/backend/internal/modules/platformadmin"
 	"github.com/procura/procura/backend/internal/modules/po"
 	"github.com/procura/procura/backend/internal/modules/pr"
 	"github.com/procura/procura/backend/internal/modules/quotation"
@@ -44,9 +45,10 @@ import (
 
 // Pool dibuka untuk tes yang memanggil service langsung (mis. concurrency).
 type Env struct {
-	srv          *httptest.Server
-	Pool         *pgxpool.Pool
-	Subscription *subscription.Service
+	srv           *httptest.Server
+	Pool          *pgxpool.Pool
+	Subscription  *subscription.Service
+	PlatformAdmin *platformadmin.Service
 }
 
 type Actor struct{ Token, Org, Membership string }
@@ -70,6 +72,9 @@ func New(t *testing.T, migrationsDir string) *Env {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	tokens := auth.NewTokenIssuer("test-secret-test-secret-test-secret-1", 5*time.Minute)
+	platformTokens := auth.NewPlatformTokenIssuer("test-secret-test-secret-test-secret-1", 5*time.Minute)
+	paSvc := platformadmin.NewService(pool, platformTokens)
+	pah := platformadmin.NewHandler(paSvc, platformTokens, log)
 	subSvc := subscription.NewService(pool).WithAllowInternalPaidUpgrade(true)
 	subh := subscription.NewHandler(subSvc, log)
 	accessSvc := access.NewService(pool).WithSubscription(subSvc)
@@ -113,9 +118,10 @@ func New(t *testing.T, migrationsDir string) *Env {
 		func(r chi.Router) { nh.Mount(r, ih.Authn, ah.Require) },
 		func(r chi.Router) { dbh.Mount(r, ih.Authn) },
 		func(r chi.Router) { atth.Mount(r, ih.Authn) },
-		func(r chi.Router) { subh.Mount(r, ih.Authn, ah.Require) }))
+		func(r chi.Router) { subh.Mount(r, ih.Authn, ah.Require) },
+		pah.Mount))
 	t.Cleanup(srv.Close)
-	return &Env{srv: srv, Pool: pool, Subscription: subSvc}
+	return &Env{srv: srv, Pool: pool, Subscription: subSvc, PlatformAdmin: paSvc}
 }
 
 // Call mengirim request ke /api/v1<path>; mengembalikan status, body JSON object (jika ada), dan body mentah.

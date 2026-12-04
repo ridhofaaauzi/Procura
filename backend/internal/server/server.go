@@ -40,6 +40,7 @@ func isStrictRateLimitPath(r *http.Request) bool {
 	p := r.URL.Path
 	return strings.HasPrefix(p, "/api/v1/auth/") ||
 		p == "/api/v1/invitations/accept" ||
+		p == "/api/v1/admin/auth/login" ||
 		p == "/api/v1/billing/checkout" ||
 		p == "/api/v1/billing/cancel"
 }
