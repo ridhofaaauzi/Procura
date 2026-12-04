@@ -2,9 +2,13 @@ package platformadmin_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/procura/procura/backend/internal/modules/subscription"
 	"github.com/procura/procura/backend/internal/testutil"
 )
 
@@ -95,5 +99,82 @@ func TestPlatformAdminAuthIsolationAndOperations(t *testing.T) {
 	st, logs, raw := e.Call(t, "GET", "/admin/audit-logs?limit=20", adminTok, nil)
 	if st != http.StatusOK || len(logs["items"].([]any)) < 4 {
 		t.Fatalf("expected at least 4 platform admin audit logs: %d %s", st, raw)
+	}
+}
+
+func TestPlatformAdminReconcileMidtransInvoice(t *testing.T) {
+	const serverKey = "SB-Mid-server-reconcile-key"
+
+	var lastOrderID string
+	mockSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, _, ok := r.BasicAuth()
+		if !ok || user != serverKey {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost && r.URL.Path == "/snap/v1/transactions" {
+			var req struct {
+				TransactionDetails struct {
+					OrderID string `json:"order_id"`
+				} `json:"transaction_details"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			lastOrderID = req.TransactionDetails.OrderID
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"token":        "tok-rec",
+				"redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/" + lastOrderID,
+			})
+			return
+		}
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v2/") && strings.HasSuffix(r.URL.Path, "/status") {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"order_id":           lastOrderID,
+				"status_code":        "200",
+				"gross_amount":       "1490000.00",
+				"currency":           "IDR",
+				"transaction_id":     "tx-rec-" + lastOrderID,
+				"transaction_status": "settlement",
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer mockSrv.Close()
+
+	e := testutil.New(t, migrations)
+	gw := subscription.NewMidtransGateway(serverKey, false)
+	gw.BaseURL = mockSrv.URL
+	gw.StatusBaseURL = mockSrv.URL
+	e.Subscription.WithGateway(gw, "https://app.procura.id")
+
+	// Tenant membuat checkout Growth (webhook tidak datang -> invoice tetap 'open')
+	owner := e.Register(t, "PT Rekonsiliasi")
+	st, checkoutRes, raw := e.Call(t, "POST", "/billing/checkout", owner.Token, map[string]string{"plan_code": "growth"})
+	if st != http.StatusOK {
+		t.Fatalf("checkout: %d %s", st, raw)
+	}
+	invID := checkoutRes["invoice"].(map[string]any)["id"].(string)
+
+	// Superadmin login & memanggil rekonsiliasi manual -> invoice menjadi paid & paket aktif Growth
+	adminEmail := testutil.Uniq("recadmin")
+	if _, err := e.PlatformAdmin.CreateAdmin(context.Background(), adminEmail, "super-admin-password-123", "Reconcile Admin"); err != nil {
+		t.Fatal(err)
+	}
+	st, sess, raw := e.Call(t, "POST", "/admin/auth/login", "", map[string]string{"email": adminEmail, "password": "super-admin-password-123"})
+	if st != http.StatusOK {
+		t.Fatalf("admin login: %d %s", st, raw)
+	}
+	adminTok := sess["access_token"].(string)
+
+	st, rec, raw := e.Call(t, "POST", "/admin/invoices/"+invID+"/reconcile", adminTok, nil)
+	if st != http.StatusOK || rec["previous_status"] != "open" || rec["current_status"] != "paid" || rec["gateway_status"] != "settlement" {
+		t.Fatalf("reconcile: %d %s", st, raw)
+	}
+
+	// Paket tenant sekarang Growth aktif
+	st, sub, raw := e.Call(t, "GET", "/billing/subscription", owner.Token, nil)
+	if st != http.StatusOK || sub["plan_code"] != "growth" || sub["status"] != "active" {
+		t.Fatalf("tenant should be active growth after reconcile: %d %s", st, raw)
 	}
 }

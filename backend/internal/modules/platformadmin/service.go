@@ -41,6 +41,7 @@ type Meta struct{ UserAgent, IP string }
 type Service struct {
 	db          *pgxpool.Pool
 	tokens      *auth.PlatformTokenIssuer
+	sub         *subscription.Service
 	now         func() time.Time
 	maxFailures int
 	lockout     time.Duration
@@ -54,6 +55,11 @@ func NewService(db *pgxpool.Pool, tokens *auth.PlatformTokenIssuer) *Service {
 		maxFailures: 5,
 		lockout:     15 * time.Minute,
 	}
+}
+
+func (s *Service) WithSubscription(sub *subscription.Service) *Service {
+	s.sub = sub
+	return s
 }
 
 func (s *Service) WithLockout(max int, d time.Duration) *Service {
@@ -554,6 +560,27 @@ func (s *Service) ListInvoices(ctx context.Context, status string, limit int, cu
 		page.NextCursor = dbx.EncodeCursor(last.CreatedAt.UTC().Format(time.RFC3339Nano), last.ID)
 	}
 	return page, nil
+}
+
+// ReconcileInvoice menyinkronkan status satu invoice langsung ke Midtrans Status API dan mencatat audit log operator.
+func (s *Service) ReconcileInvoice(ctx context.Context, admin auth.PlatformPrincipal, invoiceID string, meta Meta) (*subscription.ReconcileResult, error) {
+	if s.sub == nil {
+		return nil, ErrInvalidInput
+	}
+	res, err := s.sub.ReconcileInvoice(ctx, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+	md := map[string]any{
+		"invoice_number":    res.InvoiceNumber,
+		"previous_status":   res.PreviousStatus,
+		"current_status":    res.CurrentStatus,
+		"gateway_status":    res.GatewayStatus,
+		"already_processed": res.AlreadyProcessed,
+		"admin_email":       admin.Email,
+	}
+	_ = s.recordAudit(ctx, s.db, admin.AdminID, "subscription.admin_reconcile", &res.OrganizationID, "subscription_invoice", res.InvoiceID, md, meta)
+	return res, nil
 }
 
 type WebhookEventItem struct {

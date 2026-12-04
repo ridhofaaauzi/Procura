@@ -531,9 +531,72 @@ func (s *Service) HandleWebhook(ctx context.Context, provider string, rawBody []
 	if err != nil {
 		return nil, err
 	}
+	return s.applyEvent(ctx, ev)
+}
 
+type ReconcileResult struct {
+	InvoiceID        string `json:"invoice_id"`
+	OrganizationID   string `json:"organization_id"`
+	InvoiceNumber    string `json:"invoice_number"`
+	PreviousStatus   string `json:"previous_status"`
+	CurrentStatus    string `json:"current_status"`
+	GatewayStatus    string `json:"gateway_status"`
+	AlreadyProcessed bool   `json:"already_processed"`
+}
+
+// ReconcileInvoice menyinkronkan status satu invoice langsung ke payment gateway (mis. Midtrans Status API)
+// untuk menangani kasus webhook yang hilang/terlambat. Dipanggil dari Platform Management (Superadmin).
+func (s *Service) ReconcileInvoice(ctx context.Context, invoiceID string) (*ReconcileResult, error) {
+	if !dbx.IsUUID(invoiceID) {
+		return nil, ErrNotFound
+	}
+	var orgID, invNo, prevStatus string
+	var provider, providerInvID *string
+	err := s.db.QueryRow(ctx, `SELECT organization_id, invoice_number, status, provider, provider_invoice_id
+		FROM subscription_invoices WHERE id = $1`, invoiceID).Scan(
+		&orgID, &invNo, &prevStatus, &provider, &providerInvID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if provider == nil || providerInvID == nil || *providerInvID == "" {
+		return nil, ErrInvalidState
+	}
+	gw, ok := s.gateways[strings.ToLower(*provider)]
+	if !ok {
+		return nil, ErrUnknownProvider
+	}
+
+	// Panggil API status payment gateway di luar transaksi database.
+	ev, err := gw.CheckTransactionStatus(ctx, *providerInvID)
+	if err != nil {
+		return nil, err
+	}
+	whRes, err := s.applyEvent(ctx, ev)
+	if err != nil {
+		return nil, err
+	}
+
+	var curStatus string
+	if err := s.db.QueryRow(ctx, `SELECT status FROM subscription_invoices WHERE id = $1`, invoiceID).Scan(&curStatus); err != nil {
+		return nil, err
+	}
+	return &ReconcileResult{
+		InvoiceID:        invoiceID,
+		OrganizationID:   orgID,
+		InvoiceNumber:    invNo,
+		PreviousStatus:   prevStatus,
+		CurrentStatus:    curStatus,
+		GatewayStatus:    ev.EventType,
+		AlreadyProcessed: whRes.AlreadyProcessed,
+	}, nil
+}
+
+func (s *Service) applyEvent(ctx context.Context, ev *WebhookEvent) (*WebhookResult, error) {
 	var result *WebhookResult
-	err = s.inTx(ctx, func(tx pgx.Tx) error {
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		// 1. Idempotensi: abaikan jika (provider, event_id) sudah pernah diproses.
 		var insertedID string
 		err := tx.QueryRow(ctx, `INSERT INTO billing_webhook_events (provider, event_id, event_type, payload)

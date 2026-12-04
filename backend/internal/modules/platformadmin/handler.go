@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/procura/procura/backend/internal/modules/subscription"
 	"github.com/procura/procura/backend/internal/platform/auth"
 	"github.com/procura/procura/backend/internal/platform/httpx"
 )
@@ -37,6 +38,7 @@ func (h *Handler) Mount(r chi.Router) {
 			pr.Patch("/organizations/{orgID}/status", h.updateOrgStatus)
 			pr.Put("/organizations/{orgID}/subscription", h.updateOrgPlan)
 			pr.Get("/invoices", h.listInvoices)
+			pr.Post("/invoices/{invoiceID}/reconcile", h.reconcileInvoice)
 			pr.Get("/webhooks", h.listWebhooks)
 			pr.Get("/audit-logs", h.listAuditLogs)
 		})
@@ -130,6 +132,12 @@ func (h *Handler) listInvoices(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, page, err)
 }
 
+func (h *Handler) reconcileInvoice(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PlatformPrincipalFrom(r.Context())
+	res, err := h.svc.ReconcileInvoice(r.Context(), p, chi.URLParam(r, "invoiceID"), meta(r))
+	h.respond(w, r, http.StatusOK, res, err)
+}
+
 func (h *Handler) listWebhooks(w http.ResponseWriter, r *http.Request) {
 	limit, ok := httpx.ParseLimit(r.URL.Query().Get("limit"))
 	if !ok {
@@ -159,6 +167,9 @@ func (h *Handler) respond(w http.ResponseWriter, r *http.Request, status int, v 
 }
 
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if subscription.MapError(w, r, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, ErrInvalidInput):
 		httpx.Error(w, r, http.StatusUnprocessableEntity, "invalid_input", err.Error())

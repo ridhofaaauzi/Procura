@@ -1,11 +1,24 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 import { adminApi } from "@/lib/api";
-import { formatDateTime, formatRupiah } from "@/lib/format";
+import { errorMessage, formatDateTime, formatRupiah } from "@/lib/format";
 import type { AdminInvoice, Page, WebhookEventItem } from "@/lib/types";
 
+interface ReconcileResult {
+  invoice_id: string;
+  invoice_number: string;
+  previous_status: string;
+  current_status: string;
+  gateway_status: string;
+  already_processed: boolean;
+}
+
 export function BillingPage() {
+  const qc = useQueryClient();
   const [status, setStatus] = useState("");
+  const [reconcilingId, setReconcilingId] = useState<string | null>(null);
 
   const invQ = useQuery({
     queryKey: ["admin", "invoices", status],
@@ -17,11 +30,25 @@ export function BillingPage() {
     queryFn: ({ signal }) => adminApi<{ items: WebhookEventItem[] }>("/webhooks", { query: { limit: 30 }, signal }),
   });
 
+  const reconcileMut = useMutation({
+    mutationFn: (invoiceId: string) =>
+      adminApi<ReconcileResult>(`/invoices/${invoiceId}/reconcile`, { method: "POST" }),
+    onMutate: (invoiceId) => setReconcilingId(invoiceId),
+    onSuccess: (res) => {
+      toast.success(
+        `Invoice ${res.invoice_number} disinkronkan: ${res.previous_status} → ${res.current_status} (${res.gateway_status}).`,
+      );
+      void qc.invalidateQueries({ queryKey: ["admin"] });
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+    onSettled: () => setReconcilingId(null),
+  });
+
   return (
     <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Tagihan & Webhook Midtrans</h1>
-        <p className="text-sm text-slate-500">Pemantauan invoice lintas organisasi dan event webhook payment gateway.</p>
+        <p className="text-sm text-slate-500">Pemantauan invoice lintas organisasi, rekonsiliasi status Midtrans, dan event webhook.</p>
       </div>
 
       <section className="space-y-3">
@@ -51,12 +78,13 @@ export function BillingPage() {
                 <th className="px-4 py-3 text-right">Nominal</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Tanggal</th>
+                <th className="px-4 py-3 text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {(invQ.data?.items ?? []).length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
+                  <td colSpan={7} className="px-4 py-6 text-center text-slate-500">
                     {invQ.isLoading ? "Memuat invoice..." : "Belum ada invoice."}
                   </td>
                 </tr>
@@ -69,6 +97,21 @@ export function BillingPage() {
                     <td className="px-4 py-3 text-right font-mono text-xs">{formatRupiah(inv.amount_idr)}</td>
                     <td className="px-4 py-3 text-xs font-medium uppercase">{inv.status}</td>
                     <td className="px-4 py-3 text-xs text-slate-500">{formatDateTime(inv.created_at)}</td>
+                    <td className="px-4 py-3 text-right">
+                      {inv.status === "open" && inv.provider === "midtrans" ? (
+                        <button
+                          type="button"
+                          disabled={reconcilingId === inv.id}
+                          onClick={() => reconcileMut.mutate(inv.id)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                        >
+                          <RefreshCw className={`size-3 ${reconcilingId === inv.id ? "animate-spin" : ""}`} />
+                          Sinkronkan Status
+                        </button>
+                      ) : (
+                        <span className="text-xs text-slate-400">-</span>
+                      )}
+                    </td>
                   </tr>
                 ))
               )}

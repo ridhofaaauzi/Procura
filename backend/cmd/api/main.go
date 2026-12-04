@@ -64,9 +64,11 @@ func run() error {
 
 	tokens := auth.NewTokenIssuer(cfg.JWTSecret, 15*time.Minute)
 	platformTokens := auth.NewPlatformTokenIssuer(cfg.JWTSecret, 10*time.Minute)
-	platformAdminSvc := platformadmin.NewService(pool, platformTokens).WithLockout(cfg.LoginMaxFailures, cfg.LoginLockoutDuration)
-	platformAdminHandler := platformadmin.NewHandler(platformAdminSvc, platformTokens, log)
 	subSvc := subscription.NewService(pool).WithAllowInternalPaidUpgrade(!cfg.IsProduction())
+	platformAdminSvc := platformadmin.NewService(pool, platformTokens).
+		WithSubscription(subSvc).
+		WithLockout(cfg.LoginMaxFailures, cfg.LoginLockoutDuration)
+	platformAdminHandler := platformadmin.NewHandler(platformAdminSvc, platformTokens, log)
 	if cfg.MidtransEnabled() {
 		subSvc.WithGateway(subscription.NewMidtransGateway(cfg.MidtransServerKey, cfg.MidtransIsProduction), cfg.AppPublicURL)
 		log.Info("billing_midtrans_enabled", "production", cfg.MidtransIsProduction)

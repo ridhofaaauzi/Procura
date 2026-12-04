@@ -69,15 +69,17 @@ type PaymentGateway interface {
 	Name() string
 	CreateCheckout(ctx context.Context, req CheckoutRequest) (*CheckoutSession, error)
 	ParseWebhook(body []byte) (*WebhookEvent, error)
+	CheckTransactionStatus(ctx context.Context, providerInvoiceID string) (*WebhookEvent, error)
 }
 
-// MidtransGateway mengimplementasikan PaymentGateway menggunakan Midtrans Snap API
-// dan verifikasi signature SHA-512 (OQ-05).
+// MidtransGateway mengimplementasikan PaymentGateway menggunakan Midtrans Snap API,
+// Core Status API (rekonsiliasi), dan verifikasi signature SHA-512 (OQ-05).
 type MidtransGateway struct {
-	ServerKey    string
-	IsProduction bool
-	BaseURL      string // opsional: untuk override endpoint pada tes
-	HTTPClient   *http.Client
+	ServerKey     string
+	IsProduction  bool
+	BaseURL       string // opsional: override Snap endpoint pada tes
+	StatusBaseURL string // opsional: override Core API status endpoint pada tes
+	HTTPClient    *http.Client
 }
 
 func NewMidtransGateway(serverKey string, isProduction bool) *MidtransGateway {
@@ -98,6 +100,16 @@ func (g *MidtransGateway) baseURL() string {
 		return "https://app.midtrans.com"
 	}
 	return "https://app.sandbox.midtrans.com"
+}
+
+func (g *MidtransGateway) statusBaseURL() string {
+	if g.StatusBaseURL != "" {
+		return strings.TrimRight(g.StatusBaseURL, "/")
+	}
+	if g.IsProduction {
+		return "https://api.midtrans.com"
+	}
+	return "https://api.sandbox.midtrans.com"
 }
 
 func (g *MidtransGateway) httpClient() *http.Client {
@@ -254,6 +266,100 @@ func (g *MidtransGateway) ParseWebhook(body []byte) (*WebhookEvent, error) {
 		Outcome:           outcome,
 		RawPayload:        sanitizeWebhookPayload(body),
 	}, nil
+}
+
+// CheckTransactionStatus memeriksa status transaksi langsung ke Midtrans Core API
+// (`GET /v2/{order_id}/status`) untuk rekonsiliasi manual jika webhook hilang/terlambat.
+func (g *MidtransGateway) CheckTransactionStatus(ctx context.Context, providerInvoiceID string) (*WebhookEvent, error) {
+	if g.ServerKey == "" || strings.TrimSpace(providerInvoiceID) == "" {
+		return nil, ErrInvalidInput
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		g.statusBaseURL()+"/v2/"+providerInvoiceID+"/status", nil)
+	if err != nil {
+		return nil, err
+	}
+	authVal := base64.StdEncoding.EncodeToString([]byte(g.ServerKey + ":"))
+	httpReq.Header.Set("Authorization", "Basic "+authVal)
+	httpReq.Header.Set("Accept", "application/json")
+
+	resp, err := g.httpClient().Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrGatewayUnavailable, err)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrGatewayUnavailable, err)
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, ErrNotFound
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("%w: midtrans status api %d", ErrGatewayUnavailable, resp.StatusCode)
+	}
+
+	var p struct {
+		OrderID           string `json:"order_id"`
+		StatusCode        string `json:"status_code"`
+		GrossAmount       string `json:"gross_amount"`
+		Currency          string `json:"currency"`
+		TransactionID     string `json:"transaction_id"`
+		TransactionStatus string `json:"transaction_status"`
+		FraudStatus       string `json:"fraud_status"`
+	}
+	if err := json.Unmarshal(respBody, &p); err != nil || p.OrderID == "" || p.TransactionStatus == "" {
+		return nil, fmt.Errorf("%w: respons status midtrans tidak valid", ErrGatewayUnavailable)
+	}
+	if p.Currency != "" && !strings.EqualFold(strings.TrimSpace(p.Currency), "IDR") {
+		return nil, ErrCurrencyMismatch
+	}
+	amountIDR, err := parseIDRString(p.GrossAmount)
+	if err != nil {
+		return nil, ErrInvalidInput
+	}
+	outcome, err := mapMidtransOutcome(p.TransactionStatus, p.FraudStatus)
+	if err != nil {
+		return nil, err
+	}
+	eventID := fmt.Sprintf("reconcile:%s:%s:%s", p.OrderID, strings.ToLower(p.TransactionStatus), p.StatusCode)
+	if p.TransactionID != "" {
+		eventID = fmt.Sprintf("reconcile:%s:%s:%s", p.TransactionID, strings.ToLower(p.TransactionStatus), strings.ToLower(p.FraudStatus))
+	}
+	return &WebhookEvent{
+		Provider:          ProviderMidtrans,
+		EventID:           eventID,
+		EventType:         strings.ToLower(p.TransactionStatus),
+		ProviderInvoiceID: p.OrderID,
+		GrossAmountIDR:    amountIDR,
+		Outcome:           outcome,
+		RawPayload:        sanitizeWebhookPayload(respBody),
+	}, nil
+}
+
+func mapMidtransOutcome(txStatus, fraudStatus string) (WebhookOutcome, error) {
+	switch strings.ToLower(txStatus) {
+	case "settlement":
+		return OutcomePaid, nil
+	case "capture":
+		switch strings.ToLower(fraudStatus) {
+		case "", "accept":
+			return OutcomePaid, nil
+		case "challenge":
+			return OutcomePending, nil
+		default:
+			return OutcomeFailed, nil
+		}
+	case "pending":
+		return OutcomePending, nil
+	case "deny", "cancel", "expire", "failure":
+		return OutcomeFailed, nil
+	case "refund", "partial_refund", "chargeback", "partial_chargeback":
+		return OutcomeRefunded, nil
+	default:
+		return "", ErrInvalidInput
+	}
 }
 
 // sanitizeWebhookPayload menghapus signature_key sebelum payload disimpan di billing_webhook_events.
