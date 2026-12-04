@@ -208,14 +208,14 @@ export function Layout() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <div className="flex min-h-screen bg-slate-50/70 dark:bg-background">
-      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 border-r bg-card md:block">
+    <div className="flex min-h-screen bg-slate-50/70 dark:bg-background print:block print:bg-white">
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 border-r bg-card md:block print:hidden">
         <SidebarContent />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Bilah atas hanya di layar kecil: tanpa ini pengguna tidak punya cara berpindah halaman. */}
-        <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b bg-card/95 px-3 py-2 backdrop-blur md:hidden">
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b bg-card/95 px-3 py-2 backdrop-blur md:hidden print:hidden">
           <div className="flex items-center gap-2">
             <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
               <SheetTrigger asChild>
@@ -235,7 +235,7 @@ export function Layout() {
           </div>
           <ThemeToggle />
         </header>
-        <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 p-4 md:p-8">
+        <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 p-4 md:p-8 print:max-w-none print:p-0">
           <PastDueBanner />
           <ErrorBoundary>
             <Suspense fallback={<PageSkeleton />}>

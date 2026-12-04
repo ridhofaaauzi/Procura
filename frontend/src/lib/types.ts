@@ -30,6 +30,7 @@ export interface Page<T> {
 
 export type * from "@/features/approval/types";
 export type * from "@/features/attachment/types";
+export type * from "@/features/audit/types";
 export type * from "@/features/billing/types";
 export type * from "@/features/budget/types";
 export type * from "@/features/department/types";

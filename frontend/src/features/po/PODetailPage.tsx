@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,6 +13,7 @@ import { formatDate, formatDateTime, formatRupiah } from "@/lib/format";
 import { PERM } from "@/lib/permissions";
 import type { PODetail } from "@/lib/types";
 import { POFormDialog } from "./POFormDialog";
+import { POPrintSheet } from "./POPrintSheet";
 import { POStatusBadge } from "./POStatusBadge";
 import { useOrderStatus, usePOAction, usePODetail } from "./queries";
 
@@ -35,7 +37,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 function POView({ po }: { po: PODetail }) {
-  const { can } = useAuth();
+  const { can, activeMembership } = useAuth();
   const canManage = can(PERM.PO_MANAGE);
   const [action, setAction] = useState<Action>(null);
   const run = usePOAction(po.id);
@@ -44,6 +46,8 @@ function POView({ po }: { po: PODetail }) {
 
   return (
     <div>
+      <POPrintSheet po={po} organizationName={activeMembership?.organization_name ?? "Procura"} />
+      <div className="print:hidden">
       <PageHeader
         breadcrumbs={[
           { label: "Purchase Order", to: "/purchase-orders" },
@@ -55,6 +59,9 @@ function POView({ po }: { po: PODetail }) {
           <>
             <Button variant="outline" asChild>
               <Link to="/purchase-orders">Kembali</Link>
+            </Button>
+            <Button variant="outline" onClick={() => window.print()}>
+              <Printer className="size-4" /> Cetak / PDF
             </Button>
             {canManage && po.status === "draft" && (
               <>
@@ -143,6 +150,7 @@ function POView({ po }: { po: PODetail }) {
         </Card>
 
         <AttachmentsSection entityType="purchase_order" entityId={po.id} canEdit={canManage && po.status === "draft"} />
+      </div>
       </div>
 
       {action === "edit" && orderStatus.data && (
