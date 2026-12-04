@@ -35,10 +35,13 @@ func NewRouter(log *slog.Logger, db Pinger, mounts ...func(chi.Router)) http.Han
 	return NewRouterWith(Options{}, log, db, mounts...)
 }
 
-// isPublicAuthPath: endpoint tanpa token akses yang rawan brute force dan penyalahgunaan.
-func isPublicAuthPath(r *http.Request) bool {
+// isStrictRateLimitPath: endpoint sensitif (autentikasi publik & mutasi billing/checkout) yang memakai batas laju lebih ketat.
+func isStrictRateLimitPath(r *http.Request) bool {
 	p := r.URL.Path
-	return strings.HasPrefix(p, "/api/v1/auth/") || p == "/api/v1/invitations/accept"
+	return strings.HasPrefix(p, "/api/v1/auth/") ||
+		p == "/api/v1/invitations/accept" ||
+		p == "/api/v1/billing/checkout" ||
+		p == "/api/v1/billing/cancel"
 }
 
 // mounts mendaftarkan route modul pada /api/v1.
@@ -62,7 +65,7 @@ func NewRouterWith(opts Options, log *slog.Logger, db Pinger, mounts ...func(chi
 	})
 
 	r.Route("/api/v1", func(api chi.Router) {
-		api.Use(httpx.RateLimit(opts.APILimiter, nil), httpx.RateLimit(opts.AuthLimiter, isPublicAuthPath))
+		api.Use(httpx.RateLimit(opts.APILimiter, nil), httpx.RateLimit(opts.AuthLimiter, isStrictRateLimitPath))
 		// Semua route privat wajib melewati middleware authn + tenant context (NFR-01, NFR-02).
 		for _, m := range mounts {
 			m(api)

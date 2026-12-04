@@ -62,10 +62,12 @@ func run() error {
 	defer pool.Close()
 
 	tokens := auth.NewTokenIssuer(cfg.JWTSecret, 15*time.Minute)
-	subSvc := subscription.NewService(pool)
+	subSvc := subscription.NewService(pool).WithAllowInternalPaidUpgrade(!cfg.IsProduction())
 	if cfg.MidtransEnabled() {
 		subSvc.WithGateway(subscription.NewMidtransGateway(cfg.MidtransServerKey, cfg.MidtransIsProduction), cfg.AppPublicURL)
 		log.Info("billing_midtrans_enabled", "production", cfg.MidtransIsProduction)
+	} else if cfg.IsProduction() {
+		log.Warn("billing_paid_upgrade_unavailable", "reason", "MIDTRANS_SERVER_KEY belum dikonfigurasi pada produksi; upgrade berbayar ditolak (503)")
 	}
 	subHandler := subscription.NewHandler(subSvc, log)
 	accessSvc := access.NewService(pool).WithSubscription(subSvc)

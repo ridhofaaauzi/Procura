@@ -39,6 +39,7 @@ var (
 	ErrInvalidState        = errors.New("status langganan tidak mengizinkan aksi ini")
 	ErrFeatureUnavailable  = errors.New("fitur ini tidak tersedia pada paket langganan Anda; silakan upgrade ke paket Growth atau Enterprise")
 	ErrMemberQuotaExceeded = errors.New("batas kuota anggota aktif pada paket langganan Anda telah tercapai; silakan upgrade paket untuk menambah anggota")
+	ErrBillingUnavailable  = errors.New("pembayaran langganan belum dikonfigurasi; upgrade paket berbayar tidak tersedia saat ini")
 )
 
 // Querier dipenuhi oleh *pgxpool.Pool maupun pgx.Tx.
@@ -60,17 +61,25 @@ type OrgManagers interface {
 type NotifyFunc func(ctx context.Context, tx pgx.Tx, orgID string, recipients []string, typ, title, body, entityType, entityID string) error
 
 type Service struct {
-	db             *pgxpool.Pool
-	now            func() time.Time
-	gateways       map[string]PaymentGateway
-	defaultGateway PaymentGateway
-	publicURL      string
-	orgManagers    OrgManagers
-	notify         NotifyFunc
+	db                       *pgxpool.Pool
+	now                      func() time.Time
+	gateways                 map[string]PaymentGateway
+	defaultGateway           PaymentGateway
+	publicURL                string
+	allowInternalPaidUpgrade bool // secure-by-default false; hanya diaktifkan pada development/test tanpa payment gateway
+	orgManagers              OrgManagers
+	notify                   NotifyFunc
 }
 
 func NewService(db *pgxpool.Pool) *Service {
 	return &Service{db: db, now: time.Now, gateways: map[string]PaymentGateway{}}
+}
+
+// WithAllowInternalPaidUpgrade mengizinkan upgrade paket berbayar tanpa payment gateway (hanya untuk development/test).
+// Pada staging/production harus tetap false (fail-closed) agar tidak ada bypass pembayaran.
+func (s *Service) WithAllowInternalPaidUpgrade(allow bool) *Service {
+	s.allowInternalPaidUpgrade = allow
+	return s
 }
 
 // WithNotifications memasang pengirim notifikasi (in-app & email outbox) untuk event siklus tagihan.
@@ -243,13 +252,17 @@ func (s *Service) HasFeature(ctx context.Context, orgID, featureKey string) (boo
 }
 
 // HasFeatureTx sama seperti HasFeature namun menggunakan Querier/transaksi pemanggil.
+// Penegakan dilakukan langsung di database tanpa bergantung pada background worker (VULN-03).
 func (s *Service) HasFeatureTx(ctx context.Context, q Querier, orgID, featureKey string) (bool, error) {
 	var ok bool
 	err := q.QueryRow(ctx, `SELECT COALESCE((eff.features ->> $2)::boolean, false)
 		FROM organization_subscriptions os
 		JOIN plans eff ON eff.code = CASE
 			WHEN os.status = 'cancelled' THEN 'starter'
+			WHEN os.status = 'trialing' AND os.trial_ends_at IS NOT NULL AND os.trial_ends_at <= now() THEN 'starter'
 			WHEN os.status = 'past_due' AND os.grace_period_ends_at IS NOT NULL AND os.grace_period_ends_at <= now() THEN 'starter'
+			WHEN os.plan_code <> 'starter' AND os.cancel_at_period_end = true AND os.current_period_end IS NOT NULL AND os.current_period_end <= now() THEN 'starter'
+			WHEN os.plan_code <> 'starter' AND os.current_period_end IS NOT NULL AND os.current_period_end + interval '7 days' <= now() THEN 'starter'
 			ELSE os.plan_code
 		END
 		WHERE os.organization_id = $1`, orgID, featureKey).Scan(&ok)
@@ -285,7 +298,10 @@ func (s *Service) CheckMemberQuota(ctx context.Context, tx pgx.Tx, orgID, exclud
 		FROM organization_subscriptions os
 		JOIN plans eff ON eff.code = CASE
 			WHEN os.status = 'cancelled' THEN 'starter'
+			WHEN os.status = 'trialing' AND os.trial_ends_at IS NOT NULL AND os.trial_ends_at <= now() THEN 'starter'
 			WHEN os.status = 'past_due' AND os.grace_period_ends_at IS NOT NULL AND os.grace_period_ends_at <= now() THEN 'starter'
+			WHEN os.plan_code <> 'starter' AND os.cancel_at_period_end = true AND os.current_period_end IS NOT NULL AND os.current_period_end <= now() THEN 'starter'
+			WHEN os.plan_code <> 'starter' AND os.current_period_end IS NOT NULL AND os.current_period_end + interval '7 days' <= now() THEN 'starter'
 			ELSE os.plan_code
 		END
 		WHERE os.organization_id = $1
@@ -323,13 +339,24 @@ func (s *Service) CheckMemberQuota(ctx context.Context, tx pgx.Tx, orgID, exclud
 }
 
 // Checkout membuat sesi pembayaran via payment gateway (bila dikonfigurasi untuk paket berbayar),
-// atau mengganti paket secara internal untuk downgrade ke Starter / mode development tanpa gateway.
+// atau mengganti paket secara internal untuk downgrade ke Starter / mode development yang diizinkan.
+// Pada staging/production tanpa payment gateway, upgrade berbayar ditolak (fail-closed: VULN-01).
 func (s *Service) Checkout(ctx context.Context, p auth.Principal, planCode string) (*CheckoutResult, error) {
 	planCode = strings.TrimSpace(strings.ToLower(planCode))
 	if planCode != PlanStarter && planCode != PlanGrowth {
 		return nil, ErrInvalidInput
 	}
-	if planCode == PlanStarter || s.defaultGateway == nil {
+	if planCode == PlanStarter {
+		sub, err := s.ChangePlan(ctx, p, planCode)
+		if err != nil {
+			return nil, err
+		}
+		return &CheckoutResult{Subscription: sub, Mode: "internal"}, nil
+	}
+	if s.defaultGateway == nil {
+		if !s.allowInternalPaidUpgrade {
+			return nil, ErrBillingUnavailable
+		}
 		sub, err := s.ChangePlan(ctx, p, planCode)
 		if err != nil {
 			return nil, err
@@ -364,6 +391,22 @@ func (s *Service) Checkout(ctx context.Context, p auth.Principal, planCode strin
 		return &CheckoutResult{Subscription: sub, Mode: s.defaultGateway.Name()}, nil
 	}
 
+	// Reuse invoice 'open' terbaru (< 23 jam) agar double-click tidak membuat transaksi ganda di gateway (VULN-02).
+	if existing, err := s.findRecentOpenInvoice(ctx, s.db, p.OrgID, planCode, s.defaultGateway.Name()); err != nil {
+		return nil, err
+	} else if existing != nil && existing.PaymentURL != nil && *existing.PaymentURL != "" {
+		sub, err := s.Get(ctx, p.OrgID)
+		if err != nil {
+			return nil, err
+		}
+		return &CheckoutResult{
+			Subscription: sub,
+			Invoice:      existing,
+			PaymentURL:   *existing.PaymentURL,
+			Mode:         s.defaultGateway.Name(),
+		}, nil
+	}
+
 	var customerEmail, customerName string
 	if err := s.db.QueryRow(ctx, `SELECT email, full_name FROM users WHERE id = $1`, p.UserID).Scan(&customerEmail, &customerName); err != nil {
 		return nil, err
@@ -394,6 +437,27 @@ func (s *Service) Checkout(ctx context.Context, p auth.Principal, planCode strin
 
 	var res *CheckoutResult
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		// Kunci baris langganan dan cek ulang invoice 'open' untuk mencegah race condition concurrent checkout (VULN-02).
+		var lockOrg string
+		if err := tx.QueryRow(ctx, `SELECT organization_id FROM organization_subscriptions WHERE organization_id = $1 FOR UPDATE`, p.OrgID).Scan(&lockOrg); err != nil {
+			return err
+		}
+		if existing, err := s.findRecentOpenInvoice(ctx, tx, p.OrgID, planCode, sess.Provider); err != nil {
+			return err
+		} else if existing != nil && existing.PaymentURL != nil && *existing.PaymentURL != "" {
+			sub, err := s.getWith(ctx, tx, p.OrgID)
+			if err != nil {
+				return err
+			}
+			res = &CheckoutResult{
+				Subscription: sub,
+				Invoice:      existing,
+				PaymentURL:   *existing.PaymentURL,
+				Mode:         sess.Provider,
+			}
+			return nil
+		}
+
 		var inv Invoice
 		if err := tx.QueryRow(ctx, `INSERT INTO subscription_invoices
 			(organization_id, plan_code, invoice_number, amount_idr, currency, status, period_start, period_end, payment_url, provider, provider_invoice_id)
@@ -433,6 +497,27 @@ func (s *Service) Checkout(ctx context.Context, p auth.Principal, planCode strin
 		return nil
 	})
 	return res, err
+}
+
+func (s *Service) findRecentOpenInvoice(ctx context.Context, q Querier, orgID, planCode, provider string) (*Invoice, error) {
+	var inv Invoice
+	err := q.QueryRow(ctx, `SELECT id, plan_code, invoice_number, amount_idr, currency, status, period_start, period_end,
+			payment_url, paid_at, provider, created_at
+		FROM subscription_invoices
+		WHERE organization_id = $1 AND plan_code = $2 AND provider = $3
+		  AND status = 'open' AND payment_url IS NOT NULL
+		  AND created_at > now() - interval '23 hours'
+		ORDER BY created_at DESC LIMIT 1`, orgID, planCode, provider).Scan(
+		&inv.ID, &inv.PlanCode, &inv.InvoiceNumber, &inv.AmountIDR, &inv.Currency,
+		&inv.Status, &inv.PeriodStart, &inv.PeriodEnd, &inv.PaymentURL, &inv.PaidAt, &inv.Provider, &inv.CreatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &inv, nil
 }
 
 // HandleWebhook memverifikasi signature webhook payment gateway lalu memprosesnya secara idempoten.
@@ -490,19 +575,25 @@ func (s *Service) HandleWebhook(ctx context.Context, provider string, rawBody []
 
 		// 3. Kunci baris langganan organisasi.
 		var curPlan, curStatus string
-		if err := tx.QueryRow(ctx, `SELECT plan_code, status FROM organization_subscriptions
-			WHERE organization_id = $1 FOR UPDATE`, orgID).Scan(&curPlan, &curStatus); err != nil {
+		var curPeriodEnd *time.Time
+		if err := tx.QueryRow(ctx, `SELECT plan_code, status, current_period_end FROM organization_subscriptions
+			WHERE organization_id = $1 FOR UPDATE`, orgID).Scan(&curPlan, &curStatus, &curPeriodEnd); err != nil {
 			return err
 		}
 
 		now := s.now().UTC()
 		switch ev.Outcome {
 		case OutcomePaid:
-			if invStatus != "paid" {
+			if invStatus == "open" {
 				if _, err := tx.Exec(ctx, `UPDATE subscription_invoices
 					SET status = 'paid', paid_at = $2, updated_at = now()
 					WHERE id = $1`, invID, now); err != nil {
 					return err
+				}
+				// Cegah webhook lama menimpa periode yang sudah lebih baru (out-of-order protection: VULN-02).
+				effPeriodEnd := periodEnd
+				if curPeriodEnd != nil && curPeriodEnd.After(periodEnd) {
+					effPeriodEnd = *curPeriodEnd
 				}
 				if _, err := tx.Exec(ctx, `UPDATE organization_subscriptions
 					SET plan_code = $2,
@@ -513,7 +604,7 @@ func (s *Service) HandleWebhook(ctx context.Context, provider string, rawBody []
 					    cancel_at_period_end = false,
 					    provider = $5,
 					    updated_at = now()
-					WHERE organization_id = $1`, orgID, invPlan, periodStart, periodEnd, ev.Provider); err != nil {
+					WHERE organization_id = $1`, orgID, invPlan, periodStart, effPeriodEnd, ev.Provider); err != nil {
 					return err
 				}
 				if err := audit.Record(ctx, tx, audit.Entry{
@@ -559,7 +650,7 @@ func (s *Service) HandleWebhook(ctx context.Context, provider string, rawBody []
 				}
 			}
 		case OutcomeFailed:
-			if invStatus != "paid" {
+			if invStatus == "open" {
 				if _, err := tx.Exec(ctx, `UPDATE subscription_invoices
 					SET status = 'failed', updated_at = now()
 					WHERE id = $1`, invID); err != nil {
@@ -580,8 +671,9 @@ func (s *Service) HandleWebhook(ctx context.Context, provider string, rawBody []
 				}); err != nil {
 					return err
 				}
-				// Bila organisasi sedang di paket berbayar aktif (mis. perpanjangan gagal), masuk past_due + grace period 7 hari (OQ-02).
-				if curPlan != PlanStarter && curStatus == "active" {
+				// Hanya tandai past_due jika invoice gagal ini memang untuk perpanjangan periode lebih baru (VULN-02).
+				isRenewalForNewerPeriod := curPeriodEnd == nil || periodEnd.After(*curPeriodEnd)
+				if curPlan != PlanStarter && curStatus == "active" && isRenewalForNewerPeriod {
 					graceEnd := now.Add(gracePeriodDuration)
 					if _, err := tx.Exec(ctx, `UPDATE organization_subscriptions
 						SET status = 'past_due', grace_period_ends_at = $2, updated_at = now()
@@ -620,6 +712,67 @@ func (s *Service) HandleWebhook(ctx context.Context, provider string, rawBody []
 					); err != nil {
 						return err
 					}
+				}
+			}
+		case OutcomeRefunded:
+			if invStatus != "void" {
+				if _, err := tx.Exec(ctx, `UPDATE subscription_invoices
+					SET status = 'void', updated_at = now()
+					WHERE id = $1`, invID); err != nil {
+					return err
+				}
+				if err := audit.Record(ctx, tx, audit.Entry{
+					OrgID:      orgID,
+					Action:     "subscription.invoice_refunded",
+					EntityType: "subscription_invoice",
+					EntityID:   invID,
+					Metadata: map[string]any{
+						"provider":            ev.Provider,
+						"provider_invoice_id": ev.ProviderInvoiceID,
+						"plan_code":           invPlan,
+						"event_type":          ev.EventType,
+						"event_id":            ev.EventID,
+					},
+				}); err != nil {
+					return err
+				}
+				if curPlan != PlanStarter && curPlan == invPlan {
+					if _, err := tx.Exec(ctx, `UPDATE organization_subscriptions
+						SET plan_code = 'starter',
+						    status = 'active',
+						    current_period_start = $2,
+						    current_period_end = NULL,
+						    grace_period_ends_at = NULL,
+						    cancel_at_period_end = false,
+						    provider = NULL,
+						    updated_at = now()
+						WHERE organization_id = $1`, orgID, now); err != nil {
+						return err
+					}
+					if err := audit.Record(ctx, tx, audit.Entry{
+						OrgID:      orgID,
+						Action:     "subscription.plan_change",
+						EntityType: "subscription",
+						EntityID:   orgID,
+						Metadata: map[string]any{
+							"from_plan":  curPlan,
+							"to_plan":    PlanStarter,
+							"reason":     "refund_or_chargeback",
+							"event_type": ev.EventType,
+							"invoice_id": invID,
+						},
+					}); err != nil {
+						return err
+					}
+				}
+				if err := s.notifyOrgManagers(ctx, tx, orgID,
+					"subscription.invoice_refunded",
+					"Pembayaran dikembalikan — paket disesuaikan ke Starter",
+					fmt.Sprintf("Tagihan %s berstatus %s sehingga paket dikembalikan ke Starter. Seluruh data historis tetap aman.",
+						ev.ProviderInvoiceID, ev.EventType),
+					"subscription_invoice", invID,
+				); err != nil {
+					return err
 				}
 			}
 		case OutcomePending:
@@ -827,7 +980,7 @@ func (s *Service) inTx(ctx context.Context, fn func(pgx.Tx) error) error {
 }
 
 func generateInvoiceNumber(now time.Time) string {
-	b := make([]byte, 3)
+	b := make([]byte, 6)
 	_, _ = rand.Read(b)
 	return fmt.Sprintf("INV-%s-%s", now.Format("200601"), strings.ToUpper(hex.EncodeToString(b)))
 }

@@ -71,6 +71,13 @@ func (h *Handler) webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := h.svc.HandleWebhook(r.Context(), provider, raw)
+	if err != nil && (errors.Is(err, ErrInvalidSignature) || errors.Is(err, ErrAmountMismatch) || errors.Is(err, ErrCurrencyMismatch) || errors.Is(err, ErrUnknownProvider)) {
+		h.log.Warn("billing_webhook_rejected",
+			"provider", provider,
+			"reason", err.Error(),
+			"request_id", w.Header().Get("X-Request-ID"),
+		)
+	}
 	h.respond(w, r, http.StatusOK, res, err)
 }
 
@@ -119,6 +126,10 @@ func MapError(w http.ResponseWriter, r *http.Request, err error) bool {
 		httpx.Error(w, r, http.StatusNotFound, "unknown_provider", err.Error())
 	case errors.Is(err, ErrAmountMismatch):
 		httpx.Error(w, r, http.StatusUnprocessableEntity, "amount_mismatch", err.Error())
+	case errors.Is(err, ErrCurrencyMismatch):
+		httpx.Error(w, r, http.StatusUnprocessableEntity, "currency_mismatch", err.Error())
+	case errors.Is(err, ErrBillingUnavailable):
+		httpx.Error(w, r, http.StatusServiceUnavailable, "billing_unavailable", err.Error())
 	case errors.Is(err, ErrGatewayUnavailable):
 		httpx.Error(w, r, http.StatusBadGateway, "payment_gateway_error", err.Error())
 	case errors.Is(err, ErrNotFound):

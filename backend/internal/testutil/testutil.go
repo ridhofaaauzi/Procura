@@ -70,7 +70,7 @@ func New(t *testing.T, migrationsDir string) *Env {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	tokens := auth.NewTokenIssuer("test-secret-test-secret-test-secret-1", 5*time.Minute)
-	subSvc := subscription.NewService(pool)
+	subSvc := subscription.NewService(pool).WithAllowInternalPaidUpgrade(true)
 	subh := subscription.NewHandler(subSvc, log)
 	accessSvc := access.NewService(pool).WithSubscription(subSvc)
 	ah := access.NewHandler(accessSvc, log)

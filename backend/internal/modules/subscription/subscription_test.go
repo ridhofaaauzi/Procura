@@ -356,11 +356,11 @@ func TestMidtransCheckoutAndWebhookFlow(t *testing.T) {
 		t.Fatalf("duplicate webhook should not write new audit logs: before=%d after=%d", auditBefore, auditAfter)
 	}
 
-	// 7. Webhook gagal (expire) pada tagihan perpanjangan saat sudah Growth -> invoice failed & status past_due + grace period 7 hari
+	// 7. Webhook gagal (expire) pada tagihan perpanjangan periode berikutnya saat sudah Growth -> invoice failed & status past_due + grace period 7 hari
 	renewalOrder := "INV-REN-" + lastOrderID
 	if _, err := e.Pool.Exec(context.Background(), `INSERT INTO subscription_invoices
 		(organization_id, plan_code, invoice_number, amount_idr, currency, status, period_start, period_end, provider, provider_invoice_id)
-		VALUES ($1, 'growth', $2, 1490000, 'IDR', 'open', now(), now() + interval '1 month', 'midtrans', $2)`,
+		VALUES ($1, 'growth', $2, 1490000, 'IDR', 'open', now() + interval '1 month', now() + interval '2 months', 'midtrans', $2)`,
 		owner.Org, renewalOrder); err != nil {
 		t.Fatal(err)
 	}

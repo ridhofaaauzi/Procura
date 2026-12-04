@@ -23,15 +23,17 @@ var (
 	ErrInvalidSignature   = errors.New("signature webhook tidak valid")
 	ErrUnknownProvider    = errors.New("provider pembayaran tidak dikenali")
 	ErrAmountMismatch     = errors.New("nominal pembayaran tidak sesuai dengan tagihan")
+	ErrCurrencyMismatch   = errors.New("mata uang pembayaran tidak sesuai (wajib IDR)")
 	ErrGatewayUnavailable = errors.New("layanan payment gateway sedang tidak tersedia")
 )
 
 type WebhookOutcome string
 
 const (
-	OutcomePaid    WebhookOutcome = "paid"
-	OutcomePending WebhookOutcome = "pending"
-	OutcomeFailed  WebhookOutcome = "failed"
+	OutcomePaid     WebhookOutcome = "paid"
+	OutcomePending  WebhookOutcome = "pending"
+	OutcomeFailed   WebhookOutcome = "failed"
+	OutcomeRefunded WebhookOutcome = "refunded"
 )
 
 type CheckoutRequest struct {
@@ -187,6 +189,7 @@ func (g *MidtransGateway) ParseWebhook(body []byte) (*WebhookEvent, error) {
 		OrderID           string `json:"order_id"`
 		StatusCode        string `json:"status_code"`
 		GrossAmount       string `json:"gross_amount"`
+		Currency          string `json:"currency"`
 		SignatureKey      string `json:"signature_key"`
 		TransactionID     string `json:"transaction_id"`
 		TransactionStatus string `json:"transaction_status"`
@@ -203,6 +206,10 @@ func (g *MidtransGateway) ParseWebhook(body []byte) (*WebhookEvent, error) {
 	got := strings.ToLower(strings.TrimSpace(p.SignatureKey))
 	if subtle.ConstantTimeCompare([]byte(expected), []byte(got)) != 1 {
 		return nil, ErrInvalidSignature
+	}
+
+	if p.Currency != "" && !strings.EqualFold(strings.TrimSpace(p.Currency), "IDR") {
+		return nil, ErrCurrencyMismatch
 	}
 
 	amountIDR, err := parseIDRString(p.GrossAmount)
@@ -227,6 +234,8 @@ func (g *MidtransGateway) ParseWebhook(body []byte) (*WebhookEvent, error) {
 		outcome = OutcomePending
 	case "deny", "cancel", "expire", "failure":
 		outcome = OutcomeFailed
+	case "refund", "partial_refund", "chargeback", "partial_chargeback":
+		outcome = OutcomeRefunded
 	default:
 		return nil, ErrInvalidInput
 	}
@@ -243,8 +252,22 @@ func (g *MidtransGateway) ParseWebhook(body []byte) (*WebhookEvent, error) {
 		ProviderInvoiceID: p.OrderID,
 		GrossAmountIDR:    amountIDR,
 		Outcome:           outcome,
-		RawPayload:        body,
+		RawPayload:        sanitizeWebhookPayload(body),
 	}, nil
+}
+
+// sanitizeWebhookPayload menghapus signature_key sebelum payload disimpan di billing_webhook_events.
+func sanitizeWebhookPayload(raw []byte) []byte {
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return raw
+	}
+	delete(m, "signature_key")
+	clean, err := json.Marshal(m)
+	if err != nil {
+		return raw
+	}
+	return clean
 }
 
 // parseIDRString mengurai nominal string Midtrans (mis. "1490000.00" atau "1490000") menjadi int64 IDR.
