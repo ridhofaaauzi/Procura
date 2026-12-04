@@ -1,4 +1,5 @@
 const TOKEN_KEY = "procura.platform.token";
+export const DEFAULT_TIMEOUT_MS = 30_000;
 
 export class ApiError extends Error {
   constructor(
@@ -30,6 +31,7 @@ export interface RequestOptions {
   query?: Record<string, string | number | undefined>;
   auth?: boolean;
   signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 export async function adminApi<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -45,12 +47,22 @@ export async function adminApi<T>(path: string, opts: RequestOptions = {}): Prom
     if (tok) headers["Authorization"] = `Bearer ${tok}`;
   }
 
-  const res = await fetch(url, {
-    method: opts.method ?? "GET",
-    headers,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    signal: opts.signal,
-  });
+  const timeout = AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: opts.method ?? "GET",
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      signal,
+    });
+  } catch (err) {
+    if (opts.signal?.aborted) throw err;
+    if (timeout.aborted) throw new ApiError(0, "timeout", "Server tidak merespons tepat waktu, coba lagi.");
+    throw new ApiError(0, "network", "Tidak dapat terhubung ke server. Periksa koneksi Anda.");
+  }
 
   if (res.status === 401 && opts.auth !== false) {
     setAdminToken(null);
@@ -69,6 +81,9 @@ export async function adminApi<T>(path: string, opts: RequestOptions = {}): Prom
     } catch {
       // non-JSON body
     }
+    if (res.status === 429) message = "Terlalu banyak permintaan, coba lagi sebentar.";
+    if (res.status === 503) message = "Layanan sedang sibuk, coba lagi sebentar.";
+    if (res.status >= 500 && res.status !== 503) message = "Terjadi kesalahan pada server. Coba lagi nanti.";
     throw new ApiError(res.status, code, message);
   }
 

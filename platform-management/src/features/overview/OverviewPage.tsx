@@ -1,25 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Building2, CreditCard, Users } from "lucide-react";
-import { adminApi } from "@/lib/api";
+import { ErrorState, PageLoader } from "@/components/Feedback";
 import { formatRupiah } from "@/lib/format";
-import type { PlatformOverview } from "@/lib/types";
+import { usePlatformOverview } from "./queries";
 
 export function OverviewPage() {
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin", "overview"],
-    queryFn: ({ signal }) => adminApi<PlatformOverview>("/overview", { signal }),
-  });
+  const { data, isLoading, isError, error, refetch } = usePlatformOverview();
 
-  if (isLoading) return <p className="text-sm text-slate-500">Memuat ringkasan platform...</p>;
+  if (isLoading) return <PageLoader />;
   if (isError || !data) {
-    return (
-      <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
-        Gagal memuat ringkasan platform.{" "}
-        <button type="button" className="underline" onClick={() => void refetch()}>
-          Coba lagi
-        </button>
-      </div>
-    );
+    return <ErrorState error={error} onRetry={() => void refetch()} />;
   }
 
   const cards = [

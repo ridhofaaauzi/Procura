@@ -1,13 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
-import { adminApi } from "@/lib/api";
+import { ErrorState } from "@/components/Feedback";
 import { formatDateTime } from "@/lib/format";
-import type { AdminAuditLog } from "@/lib/types";
+import { useAdminAuditLogs } from "./queries";
 
 export function AuditLogsPage() {
-  const { data, isLoading } = useQuery({
-    queryKey: ["admin", "audit-logs"],
-    queryFn: ({ signal }) => adminApi<{ items: AdminAuditLog[] }>("/audit-logs", { query: { limit: 50 }, signal }),
-  });
+  const { data, isLoading, isError, error, refetch } = useAdminAuditLogs();
 
   const items = data?.items ?? [];
 
@@ -18,7 +14,10 @@ export function AuditLogsPage() {
         <p className="text-sm text-slate-500">Rekam jejak append-only seluruh aksi superadmin lintas organisasi.</p>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
+      {isError ? (
+        <ErrorState error={error} onRetry={() => void refetch()} />
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
             <tr>
@@ -59,6 +58,7 @@ export function AuditLogsPage() {
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }
