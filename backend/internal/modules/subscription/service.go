@@ -148,6 +148,15 @@ type Subscription struct {
 	Usage              Usage           `json:"usage"`
 }
 
+// Entitlements adalah ringkasan hak fitur efektif & kuota anggota untuk UI (tanpa data harga/tagihan sensitif).
+type Entitlements struct {
+	PlanCode string          `json:"plan_code"`
+	PlanName string          `json:"plan_name"`
+	Status   string          `json:"status"`
+	Features map[string]bool `json:"features"`
+	Usage    Usage           `json:"usage"`
+}
+
 type Invoice struct {
 	ID            string     `json:"id"`
 	PlanCode      string     `json:"plan_code"`
@@ -217,6 +226,36 @@ func (s *Service) ListPlans(ctx context.Context) ([]Plan, error) {
 // Get mengembalikan status langganan aktif beserta pemakaian kuota anggota saat ini.
 func (s *Service) Get(ctx context.Context, orgID string) (*Subscription, error) {
 	return s.getWith(ctx, s.db, orgID)
+}
+
+// GetEntitlements mengembalikan fitur efektif dan kuota anggota organisasi (menghormati fallback real-time saat expired/past_due).
+func (s *Service) GetEntitlements(ctx context.Context, orgID string) (*Entitlements, error) {
+	var ent Entitlements
+	var featRaw []byte
+	err := s.db.QueryRow(ctx, `SELECT eff.code, eff.name, os.status, eff.features, eff.max_active_members,
+			(SELECT count(*) FROM memberships m WHERE m.organization_id = os.organization_id AND m.status = 'active'),
+			(SELECT count(*) FROM invitations i WHERE i.organization_id = os.organization_id AND i.status = 'pending' AND i.expires_at > now())
+		FROM organization_subscriptions os
+		JOIN plans eff ON eff.code = CASE
+			WHEN os.status = 'cancelled' THEN 'starter'
+			WHEN os.status = 'trialing' AND os.trial_ends_at IS NOT NULL AND os.trial_ends_at <= now() THEN 'starter'
+			WHEN os.status = 'past_due' AND os.grace_period_ends_at IS NOT NULL AND os.grace_period_ends_at <= now() THEN 'starter'
+			WHEN os.plan_code <> 'starter' AND os.cancel_at_period_end = true AND os.current_period_end IS NOT NULL AND os.current_period_end <= now() THEN 'starter'
+			WHEN os.plan_code <> 'starter' AND os.current_period_end IS NOT NULL AND os.current_period_end + interval '7 days' <= now() THEN 'starter'
+			ELSE os.plan_code
+		END
+		WHERE os.organization_id = $1`, orgID).Scan(
+		&ent.PlanCode, &ent.PlanName, &ent.Status, &featRaw, &ent.Usage.MaxActiveMembers,
+		&ent.Usage.ActiveMembers, &ent.Usage.PendingInvitations,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	ent.Features = parseFeatures(featRaw)
+	return &ent, nil
 }
 
 func (s *Service) getWith(ctx context.Context, q Querier, orgID string) (*Subscription, error) {

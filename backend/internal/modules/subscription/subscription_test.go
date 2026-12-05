@@ -43,6 +43,15 @@ func TestSubscriptionLifecycleAndPermissions(t *testing.T) {
 		t.Fatalf("requester should get 403 on /billing/subscription, got %d", st)
 	}
 
+	// GET /billing/entitlements tersedia untuk anggota terautentikasi (tanpa data harga/tagihan)
+	st, ent, raw := e.Call(t, "GET", "/billing/entitlements", req.Token, nil)
+	if st != http.StatusOK || ent["plan_code"] != "starter" {
+		t.Fatalf("requester entitlements: %d %s", st, raw)
+	}
+	if _, hasPrice := ent["price_idr"]; hasPrice {
+		t.Fatalf("entitlements should not expose billing pricing: %v", ent)
+	}
+
 	// Organisasi baru mulai di starter aktif (OQ-04) dengan 2 anggota aktif (owner + requester)
 	st, sub, raw := e.Call(t, "GET", "/billing/subscription", owner.Token, nil)
 	if st != http.StatusOK {

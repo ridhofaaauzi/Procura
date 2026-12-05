@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -19,8 +20,20 @@ vi.mock("@/providers/auth", () => ({
 
 function wrap(ui: React.ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
+  return render(
+    <MemoryRouter>
+      <QueryClientProvider client={qc}>{ui}</QueryClientProvider>
+    </MemoryRouter>,
+  );
 }
+
+const growthEntitlements = {
+  plan_code: "growth",
+  plan_name: "Growth",
+  status: "active",
+  features: { custom_rbac: true, workflow_override: true, email_notifications: true },
+  usage: { active_members: 3, pending_invitations: 0, max_active_members: 75 },
+};
 
 const jsonRes = (body: unknown, status = 200) =>
   new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -53,6 +66,7 @@ describe("MemberOverridesDialog", () => {
         const path = typeof u === "string" ? u : u.pathname;
         const method = init?.method ?? "GET";
         calls.push({ url: path, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+        if (path.endsWith("/billing/entitlements")) return jsonRes(growthEntitlements);
         if (path.endsWith("/permissions") && !path.includes("/members/")) return jsonRes(catalog);
         if (path.endsWith("/members/m-2/permissions")) {
           return jsonRes({ role: "requester", effective: ["pr.read", "pr.create"], overrides: [] });
@@ -89,6 +103,7 @@ describe("MemberOverridesDialog", () => {
       "fetch",
       vi.fn(async (u: URL | string) => {
         const path = typeof u === "string" ? u : u.pathname;
+        if (path.endsWith("/billing/entitlements")) return jsonRes(growthEntitlements);
         if (path.endsWith("/permissions") && !path.includes("/members/")) return jsonRes(catalog);
         return jsonRes({ role: "owner", effective: ["pr.read", "pr.create", "po.read"], overrides: [] });
       }),
@@ -129,6 +144,7 @@ describe("RolesPage", () => {
         const path = typeof u === "string" ? u : u.pathname;
         const method = init?.method ?? "GET";
         calls.push({ url: path, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+        if (path.endsWith("/billing/entitlements")) return jsonRes(growthEntitlements);
         if (path.endsWith("/roles")) {
           return jsonRes([
             { id: "r-own", code: "owner", name: "Owner", is_system: true, permissions: ["pr.read", "pr.create", "po.read"] },
@@ -161,5 +177,26 @@ describe("RolesPage", () => {
       }),
     );
     expect(toastMock.success).toHaveBeenCalledWith(expect.stringContaining("Requester"));
+  });
+
+  it("mengunci tombol ubah permission dan menampilkan ajakan upgrade pada paket Starter", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (u: URL | string) => {
+        const path = typeof u === "string" ? u : u.pathname;
+        if (path.endsWith("/billing/entitlements")) {
+          return jsonRes({ ...growthEntitlements, plan_code: "starter", plan_name: "Starter", features: { custom_rbac: false } });
+        }
+        if (path.endsWith("/roles")) {
+          return jsonRes([{ id: "r-req", code: "requester", name: "Requester", is_system: true, permissions: ["pr.read"] }]);
+        }
+        if (path.endsWith("/permissions")) return jsonRes(catalog);
+        return jsonRes({}, 404);
+      }),
+    );
+
+    wrap(<RolesPage />);
+    expect(await screen.findByText("Kustomisasi permission role terkunci")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ubah permission" })).toBeDisabled();
   });
 });

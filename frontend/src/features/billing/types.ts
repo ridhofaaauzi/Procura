@@ -55,3 +55,11 @@ export interface CheckoutResult {
   payment_url?: string;
   mode: string;
 }
+
+export interface Entitlements {
+  plan_code: PlanCode;
+  plan_name: string;
+  status: SubscriptionStatus;
+  features: Record<string, boolean>;
+  usage: SubscriptionUsage;
+}

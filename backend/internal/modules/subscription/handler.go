@@ -30,6 +30,7 @@ func (h *Handler) Mount(r chi.Router, authn func(http.Handler) http.Handler, req
 	r.Group(func(g chi.Router) {
 		g.Use(authn)
 		g.Get("/billing/plans", h.listPlans)
+		g.Get("/billing/entitlements", h.getEntitlements)
 
 		manage := require("org.manage")
 		g.With(manage).Get("/billing/subscription", h.getSubscription)
@@ -42,6 +43,12 @@ func (h *Handler) Mount(r chi.Router, authn func(http.Handler) http.Handler, req
 func (h *Handler) listPlans(w http.ResponseWriter, r *http.Request) {
 	plans, err := h.svc.ListPlans(r.Context())
 	h.respond(w, r, http.StatusOK, map[string]any{"plans": plans}, err)
+}
+
+func (h *Handler) getEntitlements(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	ent, err := h.svc.GetEntitlements(r.Context(), p.OrgID)
+	h.respond(w, r, http.StatusOK, ent, err)
 }
 
 func (h *Handler) getSubscription(w http.ResponseWriter, r *http.Request) {

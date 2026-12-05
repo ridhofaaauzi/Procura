@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Page } from "@/lib/types";
-import type { CheckoutResult, Plan, PlanCode, Subscription, SubscriptionInvoice } from "./types";
+import type { CheckoutResult, Entitlements, Plan, PlanCode, Subscription, SubscriptionInvoice } from "./types";
 
 export const billingKeys = {
   all: ["billing"] as const,
   plans: () => [...billingKeys.all, "plans"] as const,
+  entitlements: () => [...billingKeys.all, "entitlements"] as const,
   subscription: () => [...billingKeys.all, "subscription"] as const,
   invoices: (cursor?: string) => [...billingKeys.all, "invoices", cursor ?? ""] as const,
 };
@@ -15,6 +16,14 @@ export function usePlans() {
     queryKey: billingKeys.plans(),
     queryFn: ({ signal }) => api<{ plans: Plan[] }>("/billing/plans", { signal }).then((r) => r.plans),
     staleTime: 5 * 60_000,
+  });
+}
+
+export function useEntitlements() {
+  return useQuery({
+    queryKey: billingKeys.entitlements(),
+    queryFn: ({ signal }) => api<Entitlements>("/billing/entitlements", { signal }),
+    staleTime: 60_000,
   });
 }
 

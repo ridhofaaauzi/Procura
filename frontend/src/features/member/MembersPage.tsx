@@ -8,6 +8,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EmptyState, ErrorState, FieldError, PageHeader, StatusBadge, TableSkeleton, errorMessage } from "@/components/common";
 import { FormDialog } from "@/components/FormDialog";
 import { OptionSelect } from "@/components/OptionSelect";
+import { PlanUpgradeNotice } from "@/features/billing/PlanUpgradeNotice";
+import { useEntitlements } from "@/features/billing/queries";
 import { useAuth } from "@/providers/auth";
 import { PERM } from "@/lib/permissions";
 import type { Member, Role } from "@/lib/types";
@@ -23,6 +25,7 @@ const roleName = (roles: readonly Role[] | undefined, code: string) => roles?.fi
 export function MembersPage() {
   const { can, activeMembership } = useAuth();
   const members = useMembers();
+  const entitlements = useEntitlements();
   const canManage = can(PERM.MEMBER_MANAGE);
   const roles = useRoles(canManage || can(PERM.MEMBER_INVITE));
   const changeRole = useChangeRole();
@@ -34,19 +37,36 @@ export function MembersPage() {
   const assignable = (roles.data ?? []).filter((r) => r.code !== OWNER);
   const myMembership = activeMembership?.membership_id;
 
+  const usage = entitlements.data?.usage;
+  const usedSeats = usage ? usage.active_members + usage.pending_invitations : 0;
+  const maxSeats = usage?.max_active_members ?? null;
+  const seatFull = maxSeats !== null && usedSeats >= maxSeats;
+
   return (
     <div>
       <PageHeader
         title="Anggota"
-        description="Pengguna yang tergabung di organisasi ini beserta role-nya."
+        description={
+          usage
+            ? `Pengguna yang tergabung di organisasi ini · Kuota kursi: ${usedSeats} / ${maxSeats ?? "∞"} (${usage.active_members} aktif${usage.pending_invitations > 0 ? `, ${usage.pending_invitations} undangan menunggu` : ""}).`
+            : "Pengguna yang tergabung di organisasi ini beserta role-nya."
+        }
         actions={
           can(PERM.MEMBER_INVITE) && (
-            <Button onClick={() => setInviting(true)}>
+            <Button disabled={seatFull} onClick={() => setInviting(true)}>
               <UserPlus className="size-4" /> Undang anggota
             </Button>
           )
         }
       />
+      {seatFull && (
+        <div className="mb-4">
+          <PlanUpgradeNotice
+            title="Kuota anggota paket telah penuh"
+            description={`Organisasi Anda telah menggunakan ${usedSeats} dari ${maxSeats} kursi pada paket ${entitlements.data?.plan_name ?? "Starter"}. Upgrade paket untuk mengundang anggota baru.`}
+          />
+        </div>
+      )}
       {changeRole.isError && (
         <p role="alert" className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           {errorMessage(changeRole.error)}

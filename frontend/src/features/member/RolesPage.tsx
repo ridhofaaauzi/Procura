@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CardGridSkeleton, EmptyState, ErrorState, PageHeader } from "@/components/common";
 import { FormDialog } from "@/components/FormDialog";
+import { PlanUpgradeNotice } from "@/features/billing/PlanUpgradeNotice";
+import { useEntitlements } from "@/features/billing/queries";
 import { useAuth } from "@/providers/auth";
 import { PERM } from "@/lib/permissions";
 import type { PermissionCatalogItem, Role } from "@/lib/types";
@@ -18,8 +20,10 @@ export function RolesPage() {
   const canManage = can(PERM.ROLE_MANAGE);
   const roles = useRoles(true);
   const catalog = usePermissionCatalog(true);
+  const entitlements = useEntitlements();
   const [editing, setEditing] = useState<Role | null>(null);
 
+  const canCustomRBAC = entitlements.data?.features ? Boolean(entitlements.data.features.custom_rbac) : true;
   const items = roles.data ?? [];
 
   return (
@@ -28,6 +32,14 @@ export function RolesPage() {
         title="Role & Permission"
         description="Kelola daftar permission untuk setiap role organisasi. Role Owner selalu memiliki seluruh permission."
       />
+      {!canCustomRBAC && (
+        <div className="mb-5">
+          <PlanUpgradeNotice
+            title="Kustomisasi permission role terkunci"
+            description="Paket Starter menggunakan template role standar. Upgrade ke Growth untuk mengubah permission per role."
+          />
+        </div>
+      )}
       {roles.isPending || catalog.isPending ? (
         <CardGridSkeleton cards={4} />
       ) : roles.isError ? (
@@ -53,7 +65,7 @@ export function RolesPage() {
                   </CardDescription>
                   {canManage && !isOwner && (
                     <CardAction>
-                      <Button size="sm" variant="outline" onClick={() => setEditing(role)}>
+                      <Button size="sm" variant="outline" disabled={!canCustomRBAC} onClick={() => setEditing(role)}>
                         Ubah permission
                       </Button>
                     </CardAction>

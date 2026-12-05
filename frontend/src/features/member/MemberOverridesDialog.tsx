@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ErrorState, ListSkeleton, errorMessage } from "@/components/common";
 import { OptionSelect } from "@/components/OptionSelect";
+import { PlanUpgradeNotice } from "@/features/billing/PlanUpgradeNotice";
+import { useEntitlements } from "@/features/billing/queries";
 import { useAuth } from "@/providers/auth";
 import type { Member } from "@/lib/types";
 import { useMemberPermissions, usePermissionCatalog, useRemoveMemberOverride, useSetMemberOverride } from "./queries";
@@ -21,11 +23,13 @@ export function MemberOverridesDialog({ member, canManage, onClose }: Props) {
   const { can } = useAuth();
   const catalog = usePermissionCatalog(true);
   const detail = useMemberPermissions(member.membership_id, true);
+  const entitlements = useEntitlements();
   const setOverride = useSetMemberOverride(member.membership_id);
   const removeOverride = useRemoveMemberOverride(member.membership_id);
 
   const isOwner = member.role === OWNER;
-  const editable = canManage && !isOwner;
+  const canCustomRBAC = entitlements.data?.features ? Boolean(entitlements.data.features.custom_rbac) : true;
+  const editable = canManage && !isOwner && canCustomRBAC;
   const busy = setOverride.isPending || removeOverride.isPending;
 
   const effectiveSet = new Set(detail.data?.effective ?? []);
@@ -57,6 +61,12 @@ export function MemberOverridesDialog({ member, canManage, onClose }: Props) {
             {isOwner && " Owner selalu memiliki seluruh permission dan tidak dapat di-override."}
           </DialogDescription>
         </DialogHeader>
+        {!isOwner && !canCustomRBAC && (
+          <PlanUpgradeNotice
+            title="Override permission anggota terkunci"
+            description="Paket Starter tidak mendukung grant/deny per anggota. Upgrade ke Growth untuk mengaktifkan RBAC kustom."
+          />
+        )}
         {catalog.isPending || detail.isPending ? (
           <ListSkeleton rows={5} />
         ) : catalog.isError ? (

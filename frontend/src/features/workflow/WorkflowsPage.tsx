@@ -9,6 +9,8 @@ import { OptionSelect } from "@/components/OptionSelect";
 import { ReasonDialog } from "@/components/ReasonDialog";
 import { formatDateTime } from "@/lib/format";
 import type { Workflow } from "@/lib/types";
+import { PlanUpgradeNotice } from "@/features/billing/PlanUpgradeNotice";
+import { useEntitlements } from "@/features/billing/queries";
 import { useDepartments } from "@/features/pr/queries";
 import { useMembers } from "@/features/member/queries";
 import { useDeleteDepartmentWorkflow, useWorkflows } from "./queries";
@@ -83,10 +85,13 @@ export function WorkflowsPage() {
   const workflows = useWorkflows();
   const departments = useDepartments();
   const members = useMembers();
+  const entitlements = useEntitlements();
   const remove = useDeleteDepartmentWorkflow();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [deleting, setDeleting] = useState<Workflow | null>(null);
   const [newOverride, setNewOverride] = useState("");
+
+  const canOverrideWorkflow = entitlements.data?.features ? Boolean(entitlements.data.features.workflow_override) : true;
 
   const list = workflows.data ?? [];
   const def = list.find((w) => w.department_id === null);
@@ -183,6 +188,12 @@ export function WorkflowsPage() {
             <CardDescription>Gunakan override bila departemen tertentu memerlukan alur atau approver berbeda dari default organisasi.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            {!canOverrideWorkflow && (
+              <PlanUpgradeNotice
+                title="Override workflow per departemen terkunci"
+                description="Paket Starter menggunakan workflow default organisasi. Upgrade ke Growth untuk mengatur alur persetujuan khusus per departemen."
+              />
+            )}
             {overrides.length === 0 ? (
               <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
                 Belum ada override departemen. Seluruh departemen saat ini mengikuti workflow default organisasi.
@@ -205,7 +216,7 @@ export function WorkflowsPage() {
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={!members.data}
+                          disabled={!members.data || !canOverrideWorkflow}
                           onClick={() => setEditing({ departmentId: w.department_id, title: `Workflow ${w.department_name}`, initial: w })}
                         >
                           Ubah
@@ -240,7 +251,7 @@ export function WorkflowsPage() {
                   />
                   <Button
                     variant="outline"
-                    disabled={!newOverride || !members.data}
+                    disabled={!newOverride || !members.data || !canOverrideWorkflow}
                     onClick={() => {
                       const d = freeDepartments.find((x) => x.id === newOverride);
                       if (d) setEditing({ departmentId: d.id, title: `Workflow ${d.name}` });
