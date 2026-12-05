@@ -80,6 +80,8 @@ jobs:
           export PGPASSWORD=app_pw
           if psql -h localhost -U procura_app -d procura -c "CREATE TABLE x(i int)"; then echo "DDL seharusnya ditolak"; exit 1; fi
           if psql -h localhost -U procura_app -d procura -c "UPDATE audit_logs SET action='x'"; then echo "UPDATE audit_logs seharusnya ditolak"; exit 1; fi
+          if psql -h localhost -U procura_app -d procura -c "UPDATE platform_admin_audit_logs SET action='x'"; then echo "UPDATE platform_admin_audit_logs seharusnya ditolak"; exit 1; fi
+          if psql -h localhost -U procura_app -d procura -c "DELETE FROM subscription_invoices"; then echo "DELETE subscription_invoices seharusnya ditolak"; exit 1; fi
           psql -h localhost -U procura_app -d procura -c "SELECT count(*) FROM users"
 
   # Prosedur backup/restore harus terus terbukti bekerja: backup, pulihkan ke DB sementara, bandingkan, dan pastikan

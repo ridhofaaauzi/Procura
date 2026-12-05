@@ -7,7 +7,8 @@ Go (chi, pgx, goose) · PostgreSQL 16 · React + TypeScript (Vite)
 
 ## Struktur
 - `backend/` — API Go, modular monolith (`internal/modules/<domain>`), `migrations/`
-- `frontend/` — React SPA (aplikasi utama, deploy ke `app.procura.com`)
+- `frontend/` — React SPA aplikasi tenant (deploy ke `app.procura.com`)
+- `platform-management/` — React SPA console superadmin/operator (deploy ke `admin.procura.com`)
 - `landing/` — Next.js App Router SSG (landing page marketing, deploy ke `procura.com`)
 - `docker-compose.yml` — PostgreSQL lokal
 
@@ -167,7 +168,24 @@ Test integrasi memakai database terpisah (`TEST_DATABASE_URL`, lihat `.env.examp
 ## Dashboard (`GET /api/v1/dashboard`, `fiscal_year` opsional)
 Ringkasan beranda; setiap bagian hanya ada bila pemanggil berhak: `pr` (hitung per status; cakupan `all` bagi pemegang `pr.read_all`, selain itu `mine`), `approvals.pending` (`pr.approve`; definisi sama dengan inbox), `po` (hitung per status + nilai PO terbit tahun itu; `po.read`), `budget` (total budget departemen, baris per departemen, dan budget organisasi terpisah; `budget.read`). Nominal dijumlah di database (numeric) dan dikirim sebagai string. Dashboard menjadi halaman awal setelah login.
 
-## Operasional: backup dan restore
+## Subscription, Billing & Platform Management (`/api/v1`)
+| Method | Path | Auth / Permission | Fungsi |
+|---|---|---|---|
+| GET | `/billing/plans` | Bearer | Katalog paket (`starter`, `growth`, `enterprise`) |
+| GET | `/billing/subscription` | Bearer (`org.manage`) | Status paket aktif, tanggal perpanjangan, & pemakaian kuota anggota |
+| POST | `/billing/checkout` | Bearer (`org.manage`) | Membuat sesi pembayaran Midtrans Snap (atau mode internal pada `development`) |
+| POST | `/billing/cancel` | Bearer (`org.manage`) | Jadwalkan pembatalan perpanjangan di akhir periode |
+| GET | `/billing/invoices` | Bearer (`org.manage`) | Riwayat invoice organisasi |
+| POST | `/webhooks/billing/{provider}` | Publik + SHA-512 Signature | Webhook pembayaran idempoten (`billing_webhook_events`) |
+| POST | `/admin/auth/login` | Publik (rate-limited) | Login khusus operator Platform Management |
+| GET | `/admin/overview`, `/admin/organizations`, `/admin/invoices`, `/admin/webhooks`, `/admin/audit-logs` | Bearer (Platform JWT) | Pemantauan lintas organisasi |
+| PUT | `/admin/organizations/{orgID}/subscription` | Bearer (Platform JWT) | Aktivasi paket **Enterprise** / override paket manual |
+| PATCH | `/admin/organizations/{orgID}/status` | Bearer (Platform JWT) | Tangguhkan / aktifkan organisasi |
+| POST | `/admin/invoices/{invoiceID}/reconcile` | Bearer (Platform JWT) | Rekonsiliasi status transaksi langsung ke Midtrans Status API |
+
+Rancangan & audit keamanan: [docs/design/subscription-billing-draft.md](docs/design/subscription-billing-draft.md) dan [docs/audits/procura_subscription_security_review.md](docs/audits/procura_subscription_security_review.md).
+
+## Operasional: backup, restore, & deployment produksi
 Skrip di `deploy/backup/` (`backup.sh`, `restore.sh`, `verify-restore.sh`), layanan terjadwal `docker compose --profile backup up -d backup`, role hanya-baca `procura_backup`, dan latihan pemulihan yang berjalan di CI. Prosedur lengkap, insiden, dan bukti pengujian: [docs/operations/operations-runbook.md](docs/operations/operations-runbook.md). Salinan di luar host dan enkripsi dump adalah tanggung jawab operator.
 
 ## Frontend (`frontend/`)

@@ -1,0 +1,84 @@
+# Topologi produksi 4-layanan + PostgreSQL + Backup.
+# Jalankan dengan:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile backup up -d --build
+# Pastikan seluruh variabel wajib diisi di .env atau environment host (jangan pernah pakai password default di produksi).
+
+services:
+  db:
+    ports: [] # Jangan ekspos port PostgreSQL ke publik pada host produksi
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-procura}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD wajib diisi}
+      POSTGRES_DB: ${POSTGRES_DB:-procura}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD wajib diisi}
+      BACKUP_DB_PASSWORD: ${BACKUP_DB_PASSWORD:?BACKUP_DB_PASSWORD wajib diisi}
+    restart: unless-stopped
+
+  migrate:
+    build: ./backend
+    command: ["./migrate", "up"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MIGRATE_DATABASE_URL: postgres://${POSTGRES_USER:-procura}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-procura}?sslmode=disable
+    restart: "no"
+
+  api:
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      APP_ENV: production
+      HTTP_ADDR: ":8080"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgres://procura_app:${APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-procura}?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET wajib diisi minimal 32 karakter}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:?APP_PUBLIC_URL wajib diisi, mis. https://app.procura.com}
+      ATTACHMENTS_DIR: /data/attachments
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      MIDTRANS_SERVER_KEY: ${MIDTRANS_SERVER_KEY:-}
+      MIDTRANS_IS_PRODUCTION: ${MIDTRANS_IS_PRODUCTION:-true}
+    volumes:
+      - attachments:/data/attachments
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8081:80" # app.procura.com (di belakang reverse proxy TLS)
+    restart: unless-stopped
+
+  platform-management:
+    build: ./platform-management
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8082:80" # admin.procura.com (wajib dilindungi IP allowlist / Zero Trust)
+    restart: unless-stopped
+
+  landing:
+    build:
+      context: ./landing
+      args:
+        NEXT_PUBLIC_APP_URL: ${APP_PUBLIC_URL:-https://app.procura.com}
+        NEXT_PUBLIC_SITE_URL: ${SITE_PUBLIC_URL:-https://procura.com}
+    ports:
+      - "127.0.0.1:8083:80" # procura.com
+    restart: unless-stopped
+
+  backup:
+    environment:
+      PGPASSWORD: ${BACKUP_DB_PASSWORD}
+    restart: unless-stopped

@@ -21,8 +21,8 @@ tidak dicatat.
 
 | Role | Dipakai oleh | Hak |
 |---|---|---|
-| pemilik skema (`POSTGRES_USER`) | `cmd/migrate` saja (`MIGRATE_DATABASE_URL`) | DDL |
-| `procura_app` | API (`DATABASE_URL`) | DML; tanpa DDL; `audit_logs` hanya INSERT/SELECT |
+| role pemilik skema (`POSTGRES_USER`) | `cmd/migrate` saja (`MIGRATE_DATABASE_URL`) | DDL + seed `plans` |
+| `procura_app` | API (`DATABASE_URL`) | DML; tanpa DDL; `audit_logs`, `platform_admin_audit_logs`, & `billing_webhook_events` hanya INSERT/SELECT; `subscription_invoices` tanpa DELETE; `plans` hanya SELECT |
 | `procura_backup` | layanan backup | hanya baca (`pg_read_all_data`) |
 
 Role dibuat oleh `deploy/db/init-roles.sh` saat volume data pertama kali dibuat. Pada server yang sudah berjalan, buat
@@ -100,14 +100,40 @@ perlukan WAL archiving / point-in-time recovery (di luar cakupan skrip ini; kepu
 3. Migration dirancang maju-saja: `Down` tidak mencabut hak akses dan tidak boleh dipakai di produksi tanpa backup.
 4. Naikkan API; verifikasi `/readyz` dan satu alur nyata (login, daftar PR).
 
-## 7. Rahasia dan konfigurasi
+## 7. Rahasia, Payment Gateway Midtrans, dan Platform Management
 
-- `JWT_SECRET` minimal 32 karakter acak; ganti berarti semua sesi keluar.
-- Kata sandi database, SMTP, dan `procura_backup` hanya lewat environment/secret store, bukan repository.
-- Di belakang reverse proxy isi `TRUSTED_PROXY_COUNT`, kalau tidak batas laju memakai IP proxy untuk semua klien.
-- Produksi tanpa SMTP: undangan ditolak (503 `email_not_configured`) sesuai keputusan produk.
+- `JWT_SECRET` minimal 32 karakter acak; mengganti secret akan mengeluarkan seluruh sesi tenant dan superadmin.
+- Kata sandi database, SMTP, `MIDTRANS_SERVER_KEY`, dan `procura_backup` hanya lewat environment/secret store, bukan repository.
+- Di belakang reverse proxy wajib mengisi `TRUSTED_PROXY_COUNT` (jumlah proxy tepercaya), agar rate limit per IP membaca alamat klien asli dari `X-Forwarded-For`.
+- Produksi tanpa SMTP: undangan ditolak (`503 email_not_configured`).
+- **Midtrans Production (`MIDTRANS_SERVER_KEY` & `MIDTRANS_IS_PRODUCTION=true`):**
+  - Tanpa `MIDTRANS_SERVER_KEY` pada `APP_ENV=production`/`staging`, upgrade paket berbayar bersifat **fail-closed** (`503 billing_unavailable`).
+  - Daftarkan **Payment Notification URL** di Dashboard Midtrans ke `https://app.procura.com/api/v1/webhooks/billing/midtrans`.
+  - Bila webhook terlambat atau gagal diterima, operator dapat menyinkronkan status invoice langsung dari UI `platform-management/` (**Tagihan & Webhook → Sinkronkan Status**) yang memanggil `POST /api/v1/admin/invoices/{invoiceID}/reconcile`.
+- **Bootstrap Akun Superadmin (`platform-management/`):**
+  - Tidak ada registrasi publik untuk superadmin. Buat akun pertama melalui CLI di dalam container API:
+    ```sh
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api \
+      ./platform-admin --email admin@procura.com --name "Super Admin" --password "<password-minimal-12-karakter>"
+    ```
+  - Lindungi domain `admin.procura.com` dengan IP allowlist / VPN / Cloudflare Access Zero Trust (lihat contoh di [multi-domain.conf.example](../../deploy/nginx/multi-domain.conf.example)).
+- **Monitoring Keamanan:**
+  - Pasang alert pada log peringatan `billing_webhook_rejected` (indikasi spoofing signature / mismatch nominal atau mata uang) dan lonjakan `admin.login_failed` pada `platform_admin_audit_logs`.
 
-## 8. Bukti pengujian
+## 8. Topologi Deployment Produksi (4 Layanan)
+
+Jalankan seluruh stack produksi (PostgreSQL + Migrate + API + Frontend + Platform Management + Landing + Backup) dengan:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile backup up -d --build
+```
+
+Port lokal yang diekspos ke reverse proxy TLS pada host (`127.0.0.1` saja):
+- `127.0.0.1:8081` → `frontend` (`app.procura.com` + proxy `/api/*`)
+- `127.0.0.1:8082` → `platform-management` (`admin.procura.com` + proxy `/api/v1/admin/*`)
+- `127.0.0.1:8083` → `landing` (`procura.com`)
+
+## 9. Bukti pengujian
 
 Dijalankan pada PostgreSQL 16 (image `postgres:16-alpine`):
 
