@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState, ErrorState, PageHeader } from "@/components/common";
+import { ExportButton } from "@/components/ExportButton";
 import { OptionSelect } from "@/components/OptionSelect";
 import { TableSkeleton } from "@/components/Skeletons";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -16,6 +17,7 @@ const ENTITY_OPTIONS = [
   { value: "", label: "Semua entitas" },
   { value: "purchase_request", label: "Purchase Request" },
   { value: "purchase_order", label: "Purchase Order" },
+  { value: "goods_receipt", label: "Penerimaan Barang (GRN)" },
   { value: "quotation", label: "Quotation" },
   { value: "budget", label: "Budget" },
   { value: "workflow", label: "Workflow" },
@@ -86,7 +88,19 @@ export function AuditLogsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Audit Log"
-        description="Rekam jejak append-only seluruh aktivitas penting di organisasi (PR, Approval, PO, Budget, RBAC, dan Langganan)."
+        description="Rekam jejak append-only seluruh aktivitas penting di organisasi (PR, Approval, PO, GRN, Budget, RBAC, dan Langganan)."
+        actions={
+          <ExportButton
+            path="/audit-logs/export.csv"
+            query={{
+              entity_type: entityType,
+              action: debouncedAction,
+              from: toFromRFC3339(fromDate),
+              to: toToRFC3339(toDate),
+            }}
+            fallbackName="audit-logs.csv"
+          />
+        }
       />
 
       <Card>

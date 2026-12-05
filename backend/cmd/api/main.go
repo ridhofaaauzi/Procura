@@ -21,6 +21,7 @@ import (
 	"github.com/procura/procura/backend/internal/modules/budget"
 	"github.com/procura/procura/backend/internal/modules/dashboard"
 	"github.com/procura/procura/backend/internal/modules/department"
+	"github.com/procura/procura/backend/internal/modules/goodsreceipt"
 	"github.com/procura/procura/backend/internal/modules/identity"
 	"github.com/procura/procura/backend/internal/modules/notification"
 	"github.com/procura/procura/backend/internal/modules/platformadmin"
@@ -106,6 +107,7 @@ func run() error {
 	prHandler := pr.NewHandler(pr.NewService(pool, accessSvc, approvalSvc), log)
 	quotationHandler := quotation.NewHandler(quotation.NewService(pool), log)
 	poHandler := po.NewHandler(po.NewService(pool, budgetSvc, notificationSvc), log)
+	grnHandler := goodsreceipt.NewHandler(goodsreceipt.NewService(pool, notificationSvc), log)
 	dashboardHandler := dashboard.NewHandler(dashboard.NewService(pool, accessSvc), log)
 	attStore, err := attachment.NewLocalStore(cfg.AttachmentsDir)
 	if err != nil {
@@ -130,6 +132,7 @@ func run() error {
 				approvalHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
 				quotationHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
 				poHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
+				grnHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
 				notificationHandler.Mount(r, identityHandler.Authn, accessHandler.Require)
 				dashboardHandler.Mount(r, identityHandler.Authn)
 				attachmentHandler.Mount(r, identityHandler.Authn)

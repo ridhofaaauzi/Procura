@@ -9,6 +9,9 @@ import type { Plan, Subscription, SubscriptionInvoice } from "./types";
 
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast: toastMock }));
+vi.mock("@/providers/auth", () => ({
+  useAuth: () => ({ activeMembership: { organization_name: "PT Uji Billing" } }),
+}));
 
 function wrap(ui: React.ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

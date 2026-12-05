@@ -31,6 +31,7 @@ const AuditLogsPage = page(() => import("@/features/audit/AuditLogsPage"), "Audi
 const VendorsPage = page(() => import("@/features/vendor/VendorsPage"), "VendorsPage");
 const POListPage = page(() => import("@/features/po/POListPage"), "POListPage");
 const PODetailPage = page(() => import("@/features/po/PODetailPage"), "PODetailPage");
+const GRNListPage = page(() => import("@/features/grn/GRNListPage"), "GRNListPage");
 const AcceptInvitationPage = page(() => import("@/features/auth/AcceptInvitationPage"), "AcceptInvitationPage");
 
 function RequireAuth() {
@@ -85,6 +86,7 @@ export function App() {
           <Route path="/vendors" element={guarded(ACCESS.vendorRead, <VendorsPage />)} />
           <Route path="/purchase-orders" element={guarded(ACCESS.poRead, <POListPage />)} />
           <Route path="/purchase-orders/:id" element={guarded(ACCESS.poRead, <PODetailPage />)} />
+          <Route path="/goods-receipts" element={guarded(ACCESS.poRead, <GRNListPage />)} />
           <Route path="*" element={<ErrorState error={new ApiError(404, "not_found", "Halaman tidak ditemukan.")} />} />
         </Route>
       </Route>

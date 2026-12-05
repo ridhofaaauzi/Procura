@@ -7,7 +7,7 @@ describe("groupNav", () => {
     const groups = groupNav(NAV_ITEMS);
     expect(groups.map(([g]) => g)).toEqual(["", "Pengadaan", "Administrasi"]);
     expect(groups[0][1][0].to).toBe("/dashboard"); // beranda: terbuka untuk semua pengguna
-    expect(groups[1][1].map((i) => i.to)).toEqual(["/vendors", "/purchase-orders"]);
+    expect(groups[1][1].map((i) => i.to)).toEqual(["/vendors", "/purchase-orders", "/goods-receipts"]);
     expect(groups[2][1].map((i) => i.to)).toEqual(["/departments", "/budgets", "/workflows", "/members", "/roles", "/billing", "/audit-logs"]);
   });
 

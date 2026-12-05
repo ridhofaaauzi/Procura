@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, Check, CreditCard, ExternalLink, Sparkles, Users, X } from "lucide-react";
+import { AlertTriangle, Check, CreditCard, ExternalLink, Printer, Sparkles, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,8 +10,10 @@ import { EmptyState, ErrorState, PageHeader, errorMessage } from "@/components/c
 import { PageSkeleton } from "@/components/Skeletons";
 import { formatDate, formatRupiah } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/providers/auth";
+import { InvoicePrintSheet } from "./InvoicePrintSheet";
 import { useCancelSubscription, useCheckoutPlan, useInvoices, usePlans, useSubscription } from "./queries";
-import type { InvoiceStatus, Plan, PlanCode, SubscriptionStatus } from "./types";
+import type { InvoiceStatus, Plan, PlanCode, SubscriptionInvoice, SubscriptionStatus } from "./types";
 
 const SUB_STATUS_META: Record<SubscriptionStatus, { label: string; className: string }> = {
   active: {
@@ -73,10 +75,12 @@ function formatPlanPrice(plan: Plan): { primary: string; suffix?: string } {
 }
 
 export function BillingPage() {
+  const { activeMembership } = useAuth();
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [pendingPlan, setPendingPlan] = useState<Exclude<PlanCode, "enterprise"> | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [pendingPaymentUrl, setPendingPaymentUrl] = useState<string | null>(null);
+  const [printInvoice, setPrintInvoice] = useState<SubscriptionInvoice | null>(null);
 
   const subQ = useSubscription(true);
   const plansQ = usePlans();
@@ -130,8 +134,17 @@ export function BillingPage() {
     }
   }
 
+  function onPrintInvoice(inv: SubscriptionInvoice) {
+    setPrintInvoice(inv);
+    window.setTimeout(() => window.print(), 50);
+  }
+
   return (
-    <div className="space-y-8">
+    <div>
+      {printInvoice && (
+        <InvoicePrintSheet invoice={printInvoice} organizationName={activeMembership?.organization_name ?? "Organisasi"} />
+      )}
+      <div className="space-y-8 print:hidden">
       <PageHeader
         title="Langganan & Billing"
         description="Kelola paket langganan organisasi, pantau kuota anggota, dan lihat riwayat tagihan."
@@ -396,15 +409,24 @@ export function BillingPage() {
                             </Badge>
                           </TableCell>
                           <TableCell className="text-right">
-                            {inv.payment_url ? (
-                              <Button asChild variant="link" size="sm" className="h-auto p-0">
-                                <a href={inv.payment_url} target="_blank" rel="noreferrer">
-                                  Bayar / Lihat <ExternalLink className="size-3" />
-                                </a>
+                            <div className="inline-flex items-center justify-end gap-2">
+                              {inv.payment_url && inv.status === "open" && (
+                                <Button asChild variant="link" size="sm" className="h-auto p-0">
+                                  <a href={inv.payment_url} target="_blank" rel="noreferrer">
+                                    Bayar <ExternalLink className="size-3" />
+                                  </a>
+                                </Button>
+                              )}
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2 text-xs"
+                                onClick={() => onPrintInvoice(inv)}
+                              >
+                                <Printer className="size-3.5" /> Cetak
                               </Button>
-                            ) : (
-                              <span className="text-xs text-muted-foreground">-</span>
-                            )}
+                            </div>
                           </TableCell>
                         </TableRow>
                       );
@@ -474,6 +496,7 @@ export function BillingPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      </div>
     </div>
   );
 }

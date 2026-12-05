@@ -1,23 +1,33 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, ListSkeleton, PageHeader } from "@/components/common";
+import { useEntitlements } from "@/features/billing/queries";
 import { formatDateTime } from "@/lib/format";
+import { PERM } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import type { Notification } from "@/lib/types";
+import { useAuth } from "@/providers/auth";
 import { useMarkAllRead, useMarkRead, useNotifications } from "./queries";
 
 export function NotificationsPage() {
   const navigate = useNavigate();
+  const { can } = useAuth();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const list = useNotifications(unreadOnly);
+  const entitlements = useEntitlements();
   const markRead = useMarkRead();
   const markAll = useMarkAllRead();
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
 
+  const emailEnabled = entitlements.data?.features ? Boolean(entitlements.data.features.email_notifications) : true;
+
   async function open(n: Notification) {
     if (!n.read_at) await markRead.mutateAsync(n.id).catch(() => undefined);
     if (n.entity_type === "purchase_request" && n.entity_id) navigate(`/purchase-requests/${n.entity_id}`);
+    else if (n.entity_type === "purchase_order" && n.entity_id) navigate(`/purchase-orders/${n.entity_id}`);
+    else if (n.entity_type === "subscription" || n.entity_type === "subscription_invoice") navigate("/billing");
   }
 
   return (
@@ -35,6 +45,24 @@ export function NotificationsPage() {
           </>
         }
       />
+
+      {!emailEnabled && (
+        <div
+          role="status"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-4 py-2.5 text-xs text-muted-foreground"
+        >
+          <span className="flex items-center gap-2">
+            <Mail className="size-3.5 shrink-0" />
+            Notifikasi in-app aktif di semua paket. Notifikasi email SMTP otomatis tersedia mulai paket Growth.
+          </span>
+          {can(PERM.ORG_MANAGE) && (
+            <Link to="/billing" className="font-medium text-primary underline underline-offset-4">
+              Lihat paket
+            </Link>
+          )}
+        </div>
+      )}
+
       {list.isPending ? (
         <ListSkeleton />
       ) : list.isError ? (

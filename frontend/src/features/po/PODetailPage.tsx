@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { DetailSkeleton, ErrorState, PageHeader } from "@/components/common";
 import { ReasonDialog } from "@/components/ReasonDialog";
 import { AttachmentsSection } from "@/features/attachment/AttachmentsSection";
+import { POGoodsReceiptsSection } from "@/features/grn/POGoodsReceiptsSection";
 import { useAuth } from "@/providers/auth";
 import { formatDate, formatDateTime, formatRupiah } from "@/lib/format";
 import { PERM } from "@/lib/permissions";
@@ -148,6 +149,8 @@ function POView({ po }: { po: PODetail }) {
             </Table>
           </CardContent>
         </Card>
+
+        {po.status === "issued" && <POGoodsReceiptsSection poId={po.id} canManage={canManage} />}
 
         <AttachmentsSection entityType="purchase_order" entityId={po.id} canEdit={canManage && po.status === "draft"} />
       </div>

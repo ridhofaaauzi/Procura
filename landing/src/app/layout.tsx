@@ -41,15 +41,17 @@ export const metadata: Metadata = {
     siteName: "Procura",
     title: "Procura — Platform Procurement & Purchasing Management B2B",
     description:
-      "Kelola PR, approval bertingkat, quotation vendor, PO, dan kontrol budget departemen secara atomik dengan audit trail lengkap.",
+      "Kelola PR, approval bertingkat, quotation vendor, PO, GRN, dan kontrol budget departemen secara atomik dengan audit trail lengkap.",
+    images: [{ url: "/og-image.svg", width: 1200, height: 630, alt: "Procura B2B Procurement Management Platform" }],
   },
   twitter: {
     card: "summary_large_image",
     title: "Procura — Procurement Management Platform",
-    description: "Alur pengadaan B2B transparan dari PR hingga PO dengan kontrol budget real-time.",
+    description: "Alur pengadaan B2B transparan dari PR hingga PO & GRN dengan kontrol budget real-time.",
+    images: ["/og-image.svg"],
   },
   icons: {
-    icon: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231e3a6e'/%3E%3Cpath d='M9 22V10h7.5a4.5 4.5 0 0 1 0 9H12.5v3H9zm3.5-6h3.8a1.6 1.6 0 0 0 0-3.2h-3.8V16z' fill='%23fff'/%3E%3Ccircle cx='22.5' cy='21.5' r='2.5' fill='%2338bdf8'/%3E%3C/svg%3E",
+    icon: "/favicon.svg",
   },
 };
 

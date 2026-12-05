@@ -1,4 +1,4 @@
-import { Bell, Building2, ClipboardCheck, CreditCard, FileText, GitBranch, LayoutDashboard, ScrollText, Shield, ShoppingCart, Store, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Bell, Building2, ClipboardCheck, CreditCard, FileText, GitBranch, LayoutDashboard, PackageCheck, ScrollText, Shield, ShoppingCart, Store, Users, Wallet, type LucideIcon } from "lucide-react";
 import { ACCESS, type Permission } from "./permissions";
 
 export interface NavItem {
@@ -19,6 +19,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/notifications", label: "Notifikasi", icon: Bell, access: [] },
   { to: "/vendors", label: "Vendor", icon: Store, access: ACCESS.vendorRead, group: "Pengadaan" },
   { to: "/purchase-orders", label: "Purchase Order", icon: ShoppingCart, access: ACCESS.poRead, group: "Pengadaan" },
+  { to: "/goods-receipts", label: "Penerimaan Barang", icon: PackageCheck, access: ACCESS.poRead, group: "Pengadaan" },
   { to: "/departments", label: "Departemen", icon: Building2, access: ACCESS.departmentRead, group: "Administrasi" },
   { to: "/budgets", label: "Budget", icon: Wallet, access: ACCESS.budgetRead, group: "Administrasi" },
   { to: "/workflows", label: "Workflow approval", icon: GitBranch, access: ACCESS.workflowManage, group: "Administrasi" },

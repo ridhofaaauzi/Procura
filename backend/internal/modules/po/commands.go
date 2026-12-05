@@ -302,6 +302,16 @@ func (s *Service) Cancel(ctx context.Context, p auth.Principal, id, reason strin
 		return nil, ErrInvalidState
 	}
 	if l.status == StatusIssued {
+		var hasActiveGRN bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM goods_receipts
+			WHERE organization_id=$1 AND purchase_order_id=$2 AND status='recorded'
+		)`, p.OrgID, id).Scan(&hasActiveGRN); err != nil {
+			return nil, err
+		}
+		if hasActiveGRN {
+			return nil, ErrInvalidState
+		}
 		if err := s.budget.RestoreByDocument(ctx, tx, p, docPO, id); err != nil {
 			return nil, err
 		}

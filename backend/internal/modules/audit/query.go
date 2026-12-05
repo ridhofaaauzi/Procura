@@ -150,13 +150,16 @@ type Handler struct {
 
 func NewHandler(svc *Service, log *slog.Logger) *Handler { return &Handler{svc: svc, log: log} }
 
-// Mount: GET /audit-logs, butuh permission audit.read.
+// Mount: GET /audit-logs & /audit-logs/export.csv, butuh permission audit.read.
 func (h *Handler) Mount(r chi.Router, authn func(http.Handler) http.Handler, require func(code string) func(http.Handler) http.Handler) {
-	r.With(authn, require("audit.read")).Get("/audit-logs", h.list)
+	r.Group(func(g chi.Router) {
+		g.Use(authn, require("audit.read"))
+		g.Get("/audit-logs", h.list)
+		g.Get("/audit-logs/export.csv", h.export)
+	})
 }
 
-func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
-	p, _ := auth.PrincipalFrom(r.Context())
+func (h *Handler) parseFilter(w http.ResponseWriter, r *http.Request) (Filter, bool) {
 	qv := r.URL.Query()
 	f := Filter{
 		Action: qv.Get("action"), EntityType: qv.Get("entity_type"), EntityID: qv.Get("entity_id"),
@@ -166,7 +169,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
 			httpx.Error(w, r, http.StatusUnprocessableEntity, "invalid_input", "limit tidak valid")
-			return
+			return f, false
 		}
 		f.Limit = n
 	}
@@ -175,10 +178,19 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 			t, err := time.Parse(time.RFC3339, v)
 			if err != nil {
 				httpx.Error(w, r, http.StatusUnprocessableEntity, "invalid_input", key+" harus berformat RFC3339")
-				return
+				return f, false
 			}
 			*dst = &t
 		}
+	}
+	return f, true
+}
+
+func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	f, ok := h.parseFilter(w, r)
+	if !ok {
+		return
 	}
 	page, err := h.svc.List(r.Context(), p.OrgID, f)
 	if errors.Is(err, ErrInvalidInput) {

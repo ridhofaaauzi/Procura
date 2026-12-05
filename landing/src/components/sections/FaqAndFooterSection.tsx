@@ -54,7 +54,7 @@ export function FaqAndFooterSection() {
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-sm text-muted-foreground sm:flex-row sm:px-6">
           <BrandLogo size="sm" />
           <p className="text-xs">© {new Date().getFullYear()} Procura · B2B Procurement Management Platform.</p>
-          <div className="flex items-center gap-5 text-xs">
+          <div className="flex flex-wrap items-center justify-center gap-5 text-xs">
             <a href="#fitur" className="hover:text-foreground">
               Fitur
             </a>
@@ -63,6 +63,12 @@ export function FaqAndFooterSection() {
             </a>
             <a href="#harga" className="hover:text-foreground">
               Harga
+            </a>
+            <a href="/privacy" className="hover:text-foreground">
+              Privasi
+            </a>
+            <a href="/terms" className="hover:text-foreground">
+              Ketentuan
             </a>
             <a href={APP_LINKS.login} className="font-medium text-foreground hover:underline">
               Masuk
