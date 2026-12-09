@@ -14,12 +14,12 @@
 
 :root {
   --background: oklch(1 0 0);
-  --foreground: oklch(0.16 0.015 258);
-  --primary: oklch(0.35 0.11 258);
+  --foreground: oklch(0.16 0.02 258);
+  --primary: oklch(0.35 0.12 258);
   --primary-foreground: oklch(0.99 0 0);
-  --muted: oklch(0.962 0.006 258);
-  --muted-foreground: oklch(0.47 0.018 258);
-  --border: oklch(0.912 0.008 258);
+  --muted: oklch(0.962 0.008 258);
+  --muted-foreground: oklch(0.46 0.02 258);
+  --border: oklch(0.91 0.01 258);
 }
 
 html {
@@ -30,4 +30,130 @@ body {
   background-color: var(--background);
   color: var(--foreground);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+::selection {
+  background-color: oklch(0.35 0.12 258 / 0.16);
+  color: oklch(0.2 0.05 258);
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ambientFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.04);
+  }
+}
+
+@keyframes ambientFloatReverse {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-16px, 14px, 0) scale(1.05);
+  }
+}
+
+@keyframes timelineFlow {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+@keyframes tabEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes barGrow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.animate-fade-in-up {
+  animation: fadeInUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-ambient-float {
+  animation: ambientFloat 14s ease-in-out infinite;
+}
+
+.animate-ambient-float-reverse {
+  animation: ambientFloatReverse 18s ease-in-out infinite;
+}
+
+.animate-timeline-flow {
+  animation: timelineFlow 3.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-tab-enter {
+  animation: tabEnter 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-bar-grow {
+  transform-origin: left center;
+  animation: barGrow 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Subtle sheen sweep on primary CTA hover */
+.btn-shine {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(110deg, transparent 0%, rgba(255, 255, 255, 0.28) 50%, transparent 100%);
+  transform: translateX(-160%) skewX(-18deg);
+  transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.btn-shine:hover::after {
+  transform: translateX(320%) skewX(-18deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in-up,
+  .animate-ambient-float,
+  .animate-ambient-float-reverse,
+  .animate-timeline-flow,
+  .animate-tab-enter,
+  .animate-bar-grow {
+    animation: none !important;
+  }
+
+  .btn-shine::after {
+    display: none;
+  }
 }

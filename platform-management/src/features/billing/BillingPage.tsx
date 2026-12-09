@@ -54,9 +54,9 @@ export function BillingPage() {
         {invQ.isError ? (
           <ErrorState error={invQ.error} onRetry={() => void invQ.refetch()} />
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
+          <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-xs">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
+              <thead className="border-b border-border bg-muted/50 text-xs uppercase text-muted-foreground">
                 <tr>
                   <th className="px-4 py-3">Nomor Invoice</th>
                   <th className="px-4 py-3">Organisasi</th>
@@ -89,7 +89,7 @@ export function BillingPage() {
                             type="button"
                             disabled={reconcilingId === inv.id}
                             onClick={() => void onReconcile(inv.id)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/8 px-2.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/15 disabled:opacity-50"
                           >
                             <RefreshCw className={`size-3 ${reconcilingId === inv.id ? "animate-spin" : ""}`} />
                             Sinkronkan Status
@@ -112,9 +112,9 @@ export function BillingPage() {
         {whQ.isError ? (
           <ErrorState error={whQ.error} onRetry={() => void whQ.refetch()} />
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
+          <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-xs">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
+              <thead className="border-b border-border bg-muted/50 text-xs uppercase text-muted-foreground">
                 <tr>
                   <th className="px-4 py-3">Provider</th>
                   <th className="px-4 py-3">Event ID</th>

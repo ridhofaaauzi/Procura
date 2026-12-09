@@ -106,7 +106,7 @@ export function PlanOverrideModal({ org, onClose }: { org: OrgSummary; onClose: 
           <button
             type="submit"
             disabled={mut.isPending}
-            className="rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+            className="rounded-lg bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-95 disabled:opacity-50"
           >
             Simpan Paket
           </button>

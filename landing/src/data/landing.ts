@@ -5,6 +5,7 @@ import {
   FileText,
   GitBranch,
   Lock,
+  PackageCheck,
   Paperclip,
   Scale,
   ShieldCheck,
@@ -12,6 +13,13 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
+
+export const KEY_METRICS = [
+  { value: "100%", label: "Isolasi Tenant di Level DB", sub: "Composite FK organization_id" },
+  { value: "Atomik", label: "Kontrol Budget Real-Time", sub: "Row-lock cegah over-budget" },
+  { value: "5 Tahap", label: "Siklus Pengadaan Utuh", sub: "PR → Approval → Quotation → PO → GRN" },
+  { value: "Append-Only", label: "Audit Trail Siap Audit", sub: "Dilindungi trigger & export CSV" },
+] as const;
 
 export const STEPS = [
   {
@@ -23,20 +31,20 @@ export const STEPS = [
   {
     no: "02",
     icon: GitBranch,
-    title: "Approval Bertingkat",
-    desc: "PR mengalir otomatis mengikuti workflow departemen atau default organisasi. Revisi lama dan keputusan terkunci rapi.",
+    title: "Approval & Reservasi Budget",
+    desc: "PR mengalir mengikuti workflow bertingkat. Saat disetujui penuh, anggaran langsung direservasi secara atomik.",
   },
   {
     no: "03",
     icon: Scale,
-    title: "Bandingkan Quotation & Buat PO",
-    desc: "Catat penawaran beberapa vendor, pilih pemenang dengan alasan tercatat, lalu terbitkan satu atau beberapa PO.",
+    title: "Quotation & Multi-PO",
+    desc: "Bandingkan penawaran vendor, pilih pemenang dengan alasan tercatat, lalu terbitkan satu atau beberapa PO resmi.",
   },
   {
     no: "04",
-    icon: Wallet,
-    title: "Kontrol Budget Real-Time",
-    desc: "Reservasi anggaran terjadi atomik saat approval akhir dan berpindah ke pemakaian saat PO diterbitkan—bebas over-budget.",
+    icon: PackageCheck,
+    title: "Penerimaan Barang (GRN)",
+    desc: "Catat penerimaan barang parsial maupun penuh beserta nomor surat jalan, kondisi fisik, dan progres kuantitas PO.",
   },
 ] as const;
 
@@ -53,13 +61,13 @@ export const FEATURES = [
   },
   {
     icon: ShoppingCart,
-    title: "Multi-PO & Pelacakan Kuantitas",
-    desc: "Satu PR yang disetujui dapat dipecah ke beberapa vendor/PO sambil menjaga kuantitas kumulatif tidak melebihi PR.",
+    title: "Multi-PO & Goods Receipt (GRN)",
+    desc: "Pecah PR ke beberapa vendor/PO, cetak PO format A4, lalu lacak penerimaan barang parsial/penuh hingga lunas tanpa selisih kuantitas.",
   },
   {
     icon: Paperclip,
     title: "Lampiran Dokumen & Export CSV",
-    desc: "Unggah PDF, JPG, atau PNG (validasi isi biner) pada PR, Quotation, dan PO serta unduh daftar PR, PO, dan ledger budget ke CSV.",
+    desc: "Unggah PDF, JPG, atau PNG (validasi magic bytes) serta unduh daftar PR, PO, GRN, ledger budget, dan audit log ke CSV.",
   },
   {
     icon: Users,
@@ -76,15 +84,17 @@ export const FEATURES = [
 export const ROLES = [
   {
     role: "Requester",
+    accent: "sky" as const,
     headline: "Pengajuan cepat & status transparan",
     points: [
       "Form PR terstruktur dengan estimasi otomatis & lampiran spesifikasi",
       "Lacak posisi approval dan riwayat revisi tanpa tanya berulang",
-      "Notifikasi instan saat PR disetujui, ditolak, atau PO diterbitkan",
+      "Notifikasi instan saat PR disetujui, PO terbit, atau barang diterima",
     ],
   },
   {
     role: "Manajer & Approver",
+    accent: "amber" as const,
     headline: "Keputusan tepat dalam satu inbox",
     points: [
       "Approval Inbox terpusat untuk semua PR yang menunggu keputusan",
@@ -94,15 +104,17 @@ export const ROLES = [
   },
   {
     role: "Procurement",
-    headline: "Negosiasi vendor & PO terkendali",
+    accent: "indigo" as const,
+    headline: "Negosiasi vendor, PO & GRN terkendali",
     points: [
       "Kelola master vendor (status aktif, nonaktif, blokir) dan NPWP",
-      "Bandingkan quotation antar vendor pada revision PR aktif",
-      "Terbitkan multi-PO dengan kontrol sisa kuantitas & batas reservasi",
+      "Bandingkan quotation antar vendor & terbitkan multi-PO cetak A4",
+      "Catat penerimaan barang (GRN) parsial/penuh dengan kontrol sisa qty",
     ],
   },
   {
     role: "Finance & Owner",
+    accent: "emerald" as const,
     headline: "Anggaran aman & siap diaudit",
     points: [
       "Pantau pemakaian & reservasi budget per departemen di Dashboard",
@@ -130,8 +142,8 @@ export const SECURITY_PILLARS = [
   },
   {
     icon: Database,
-    title: "Backup Terverifikasi & SLA Jelas",
-    desc: "Backup terenkripsi mencakup database & berkas lampiran dengan latihan pemulihan otomatis di CI (target RPO 24 jam, RTO 4 jam).",
+    title: "Backup Terverifikasi & Observability",
+    desc: "Latihan backup/restore otomatis di CI (target RPO 24 jam, RTO 4 jam) serta metrik Prometheus siap pantau di produksi.",
   },
 ] as const;
 
@@ -140,13 +152,13 @@ export const PLANS = [
     name: "Starter",
     price: "Gratis",
     period: "untuk tim kecil",
-    desc: "Cocok untuk memulai digitalisasi PR dan approval di organisasi yang baru bertumbuh.",
+    desc: "Cocok untuk memulai digitalisasi PR, PO, GRN, dan approval di organisasi yang baru bertumbuh.",
     featured: false,
     cta: "Mulai Gratis",
     features: [
       "Hingga 10 anggota aktif",
-      "Purchase Request & Approval Workflow",
-      "Master Departemen & Vendor",
+      "Purchase Request, Approval, PO & GRN",
+      "Budget Control & Master Vendor",
       "Export CSV & Lampiran dokumen",
     ],
   },
@@ -156,14 +168,14 @@ export const PLANS = [
     period: "/ bulan",
     desc: "Kontrol penuh pengadaan lintas departemen untuk perusahaan berkembang.",
     featured: true,
-    cta: "Coba Growth",
+    cta: "Mulai Paket Growth",
     features: [
       "Hingga 75 anggota aktif",
       "Workflow override per departemen",
-      "Budget Control & Ledger atomik",
-      "Quotation comparison & Multi-PO",
       "RBAC kustom & override permission",
-      "Notifikasi email SMTP & Audit trail penuh",
+      "Notifikasi email SMTP otomatis",
+      "Quotation comparison, Multi-PO & GRN",
+      "Audit trail penuh + Export CSV",
     ],
   },
   {
@@ -192,12 +204,12 @@ export const FAQS = [
     a: "Reservasi budget dilakukan secara atomik pada persetujuan tahap akhir. Jika saldo budget departemen tidak mencukupi (atau melewati batas organisasi), persetujuan akhir otomatis ditolak sehingga tidak mungkin terjadi over-budget.",
   },
   {
-    q: "Apakah satu Purchase Request bisa dipecah menjadi beberapa Purchase Order?",
-    a: "Bisa. Satu PR yang sudah disetujui dapat dibuatkan banyak PO ke vendor yang berbeda, dan sistem menjaga agar kuantitas kumulatif tiap item tidak pernah melebihi kuantitas PR.",
+    q: "Apakah satu Purchase Request bisa dipecah menjadi beberapa PO dan penerimaan parsial?",
+    a: "Bisa. Satu PR yang sudah disetujui dapat dibuatkan banyak PO ke vendor yang berbeda, dan setiap PO yang terbit dapat dicatat penerimaan barangnya (GRN) secara parsial maupun penuh dengan validasi kuantitas kumulatif otomatis.",
   },
   {
     q: "Format lampiran dan laporan apa saja yang didukung?",
-    a: "Lampiran mendukung PDF, JPG, dan PNG hingga 10 MB per berkas (maksimal 10 berkas per dokumen) pada PR, Quotation, dan PO. Untuk pelaporan, tersedia Export CSV untuk daftar PR, daftar PO, dan ledger transaksi budget.",
+    a: "Lampiran mendukung PDF, JPG, dan PNG hingga 10 MB per berkas (maksimal 10 berkas per dokumen) pada PR, Quotation, dan PO. Untuk pelaporan, tersedia cetak A4 untuk PO/Invoice serta Export CSV untuk PR, PO, GRN, ledger budget, dan audit log.",
   },
   {
     q: "Apakah perubahan workflow memengaruhi PR yang sedang berjalan?",

@@ -10,16 +10,16 @@ export function AuditLogsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Audit Log Operator</h1>
-        <p className="text-sm text-slate-500">Rekam jejak append-only seluruh aksi superadmin lintas organisasi.</p>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">Audit Log Operator</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Rekam jejak append-only seluruh aksi superadmin lintas organisasi.</p>
       </div>
 
       {isError ? (
         <ErrorState error={error} onRetry={() => void refetch()} />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
+        <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-xs">
         <table className="w-full text-left text-sm">
-          <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
+          <thead className="border-b border-border bg-muted/50 text-xs uppercase text-muted-foreground">
             <tr>
               <th className="px-4 py-3">Waktu</th>
               <th className="px-4 py-3">Operator</th>

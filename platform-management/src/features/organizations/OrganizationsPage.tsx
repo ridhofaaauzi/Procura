@@ -32,13 +32,13 @@ export function OrganizationsPage() {
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Cari nama atau slug organisasi..."
           aria-label="Cari organisasi"
-          className="w-64 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
+          className="w-64 rounded-lg border border-border bg-card px-3 py-1.5 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
         />
         <select
           value={planFilter}
           onChange={(e) => setPlanFilter(e.target.value)}
           aria-label="Filter paket"
-          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+          className="rounded-lg border border-border bg-card px-3 py-1.5 text-sm focus:border-primary focus:outline-none"
         >
           <option value="">Semua Paket</option>
           <option value="starter">Starter</option>
@@ -49,7 +49,7 @@ export function OrganizationsPage() {
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
           aria-label="Filter status"
-          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+          className="rounded-lg border border-border bg-card px-3 py-1.5 text-sm focus:border-primary focus:outline-none"
         >
           <option value="">Semua Status</option>
           <option value="active">Aktif</option>
@@ -60,9 +60,9 @@ export function OrganizationsPage() {
       {orgsQ.isError ? (
         <ErrorState error={orgsQ.error} onRetry={() => void orgsQ.refetch()} />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
+        <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-xs">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
+            <thead className="border-b border-border bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
                 <th className="px-4 py-3">Organisasi</th>
                 <th className="px-4 py-3">Status Org</th>
@@ -114,7 +114,7 @@ export function OrganizationsPage() {
                         <button
                           type="button"
                           onClick={() => setPlanTarget(org)}
-                          className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+                          className="rounded-lg border border-primary/25 bg-primary/8 px-2.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/15"
                         >
                           Ubah Paket
                         </button>

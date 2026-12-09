@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
-import { ShieldAlert } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
+import { BrandLogo } from "@/components/BrandLogo";
 import { errorMessage } from "@/lib/format";
 import { useAdminAuth } from "@/providers/auth";
 
@@ -29,21 +30,38 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4 text-slate-100">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-xl">
-        <div className="mb-6 flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-xl bg-indigo-600 text-white">
-            <ShieldAlert className="size-5" />
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-b from-slate-50 via-white to-slate-50 px-4 text-foreground">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 left-1/2 h-80 w-[620px] -translate-x-1/2 rounded-full bg-gradient-to-r from-primary/12 via-sky-300/18 to-primary/10 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-35"
+        style={{
+          backgroundImage: "radial-gradient(circle at 1px 1px, oklch(0.84 0.02 258) 1px, transparent 0)",
+          backgroundSize: "28px 28px",
+        }}
+      />
+
+      <div className="relative w-full max-w-md rounded-2xl border border-border bg-card p-8 shadow-xl shadow-slate-900/5">
+        <div className="mb-6 space-y-3">
+          <div className="flex items-center justify-between">
+            <BrandLogo />
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary">
+              <ShieldCheck className="size-3.5" aria-hidden="true" />
+              Superadmin
+            </span>
           </div>
           <div>
-            <h1 className="text-lg font-bold tracking-tight text-white">Procura Platform Management</h1>
-            <p className="text-xs text-slate-400">Masuk khusus operator internal & superadmin</p>
+            <h1 className="text-lg font-bold tracking-tight text-foreground">Procura Platform Management</h1>
+            <p className="mt-0.5 text-xs text-muted-foreground">Masuk khusus operator internal & superadmin</p>
           </div>
         </div>
 
         <form onSubmit={(e) => void onSubmit(e)} className="space-y-4">
           <div>
-            <label htmlFor="admin-email" className="mb-1.5 block text-xs font-medium text-slate-300">
+            <label htmlFor="admin-email" className="mb-1.5 block text-xs font-medium text-foreground">
               Email Operator
             </label>
             <input
@@ -54,12 +72,12 @@ export function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="admin@procura.id"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
             />
           </div>
 
           <div>
-            <label htmlFor="admin-password" className="mb-1.5 block text-xs font-medium text-slate-300">
+            <label htmlFor="admin-password" className="mb-1.5 block text-xs font-medium text-foreground">
               Password
             </label>
             <input
@@ -69,18 +87,22 @@ export function LoginPage() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
             />
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-500 disabled:opacity-50"
+            className="w-full rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/20 transition-all hover:opacity-95 disabled:opacity-50"
           >
-            {submitting ? "Memverifikasi..." : "Masuk ke Console"}
+            {submitting ? "Memproses..." : "Masuk"}
           </button>
         </form>
+
+        <p className="mt-6 border-t border-border pt-4 text-center text-[11px] text-muted-foreground">
+          Sesi operator terisolasi dari akun tenant & seluruh aksi tercatat di audit trail.
+        </p>
       </div>
     </div>
   );
