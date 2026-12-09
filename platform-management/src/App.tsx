@@ -12,6 +12,7 @@ const OverviewPage = lazyPage(() => import("@/features/overview/OverviewPage"), 
 const OrganizationsPage = lazyPage(() => import("@/features/organizations/OrganizationsPage"), "OrganizationsPage");
 const BillingPage = lazyPage(() => import("@/features/billing/BillingPage"), "BillingPage");
 const AuditLogsPage = lazyPage(() => import("@/features/audit/AuditLogsPage"), "AuditLogsPage");
+const SecurityPage = lazyPage(() => import("@/features/auth/SecurityPage"), "SecurityPage");
 
 function RequireAdmin() {
   const { status } = useAdminAuth();
@@ -29,7 +30,7 @@ function NotFoundPage() {
       <p className="mt-1 text-sm text-slate-500">Rute yang Anda buka tidak tersedia di Procura Platform Management.</p>
       <Link
         to="/"
-        className="mt-4 inline-block rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
+        className="mt-4 inline-block rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-95"
       >
         Kembali ke Ringkasan
       </Link>
@@ -47,6 +48,7 @@ export function App() {
           <Route path="/organizations" element={<OrganizationsPage />} />
           <Route path="/billing" element={<BillingPage />} />
           <Route path="/audit-logs" element={<AuditLogsPage />} />
+          <Route path="/security" element={<SecurityPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>

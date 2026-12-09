@@ -73,6 +73,7 @@ type AdminProfile struct {
 	FullName    string     `json:"full_name"`
 	Status      string     `json:"status"`
 	LastLoginAt *time.Time `json:"last_login_at"`
+	TOTPEnabled bool       `json:"totp_enabled"`
 }
 
 type AdminSession struct {
@@ -107,48 +108,7 @@ func (s *Service) CreateAdmin(ctx context.Context, email, password, fullName str
 }
 
 func (s *Service) Login(ctx context.Context, email, password string, meta Meta) (*AdminSession, error) {
-	email = strings.ToLower(strings.TrimSpace(email))
-	if len(password) > MaxPasswordLen {
-		return nil, ErrInvalidCredentials
-	}
-	var prof AdminProfile
-	var hash string
-	var locked bool
-	err := s.db.QueryRow(ctx, `SELECT id, email, full_name, status, last_login_at, password_hash,
-			(locked_until IS NOT NULL AND locked_until > now())
-		FROM platform_admins WHERE email = $1`, email).Scan(
-		&prof.ID, &prof.Email, &prof.FullName, &prof.Status, &prof.LastLoginAt, &hash, &locked)
-	if errors.Is(err, pgx.ErrNoRows) {
-		_, _ = auth.VerifyPassword(password, dummyHash)
-		return nil, ErrInvalidCredentials
-	}
-	if err != nil {
-		return nil, err
-	}
-	if locked {
-		_, _ = auth.VerifyPassword(password, dummyHash)
-		return nil, ErrInvalidCredentials
-	}
-	ok, _ := auth.VerifyPassword(password, hash)
-	if !ok || prof.Status != "active" {
-		s.recordLoginFailure(ctx, prof.ID, meta)
-		return nil, ErrInvalidCredentials
-	}
-
-	now := s.now().UTC()
-	if _, err := s.db.Exec(ctx, `UPDATE platform_admins
-		SET failed_login_count = 0, locked_until = NULL, last_login_at = $2, updated_at = now()
-		WHERE id = $1`, prof.ID, now); err != nil {
-		return nil, err
-	}
-	prof.LastLoginAt = &now
-
-	tok, exp, err := s.tokens.Issue(auth.PlatformPrincipal{AdminID: prof.ID, Email: prof.Email}, now)
-	if err != nil {
-		return nil, err
-	}
-	_ = s.recordAudit(ctx, s.db, prof.ID, "admin.login", nil, "platform_admin", prof.ID, map[string]any{}, meta)
-	return &AdminSession{AccessToken: tok, AccessExpires: exp, Admin: prof}, nil
+	return s.LoginWithMFA(ctx, email, password, "", meta)
 }
 
 func (s *Service) recordLoginFailure(ctx context.Context, adminID string, meta Meta) {
@@ -177,9 +137,9 @@ func (s *Service) Authenticate(ctx context.Context, adminID string) error {
 
 func (s *Service) Me(ctx context.Context, adminID string) (*AdminProfile, error) {
 	var prof AdminProfile
-	err := s.db.QueryRow(ctx, `SELECT id, email, full_name, status, last_login_at
+	err := s.db.QueryRow(ctx, `SELECT id, email, full_name, status, last_login_at, totp_enabled
 		FROM platform_admins WHERE id = $1 AND status = 'active'`, adminID).Scan(
-		&prof.ID, &prof.Email, &prof.FullName, &prof.Status, &prof.LastLoginAt)
+		&prof.ID, &prof.Email, &prof.FullName, &prof.Status, &prof.LastLoginAt, &prof.TOTPEnabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrUnauthenticated
 	}

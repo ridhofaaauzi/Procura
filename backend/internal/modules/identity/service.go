@@ -118,8 +118,11 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, meta Meta) (*S
 	in.Email = normalizeEmail(in.Email)
 	in.FullName = strings.TrimSpace(in.FullName)
 	in.OrganizationName = strings.TrimSpace(in.OrganizationName)
-	if !validEmail(in.Email) || len(in.Password) < MinPasswordLen || len(in.Password) > MaxPasswordLen || in.FullName == "" || in.OrganizationName == "" {
+	if !validEmail(in.Email) || in.FullName == "" || in.OrganizationName == "" {
 		return nil, ErrInvalidInput
+	}
+	if err := validatePassword(in.Password); err != nil {
+		return nil, err
 	}
 	hash, err := auth.HashPassword(in.Password)
 	if err != nil {
@@ -198,14 +201,21 @@ func (s *Service) createOrganization(ctx context.Context, tx dbtx, name string) 
 var dummyHash, _ = auth.HashPassword("dummy-password-for-timing")
 
 func (s *Service) Login(ctx context.Context, email, password, orgID string, meta Meta) (*Session, error) {
+	return s.LoginWithMFA(ctx, email, password, orgID, "", meta)
+}
+
+func (s *Service) LoginWithMFA(ctx context.Context, email, password, orgID, mfaCode string, meta Meta) (*Session, error) {
 	email = normalizeEmail(email)
 	if len(password) > MaxPasswordLen { // tidak mungkin benar; jangan habiskan CPU/memori untuk hashing input raksasa
 		return nil, ErrInvalidCredentials
 	}
 	var userID, hash, status string
-	var locked bool
-	err := s.db.QueryRow(ctx, `SELECT id, password_hash, status, (locked_until IS NOT NULL AND locked_until > now())
-		FROM users WHERE email=$1`, email).Scan(&userID, &hash, &status, &locked)
+	var locked, totpEnabled bool
+	var totpSecret *string
+	var recoveryHashes []string
+	err := s.db.QueryRow(ctx, `SELECT id, password_hash, status, (locked_until IS NOT NULL AND locked_until > now()),
+			totp_enabled, totp_secret, recovery_code_hashes
+		FROM users WHERE email=$1`, email).Scan(&userID, &hash, &status, &locked, &totpEnabled, &totpSecret, &recoveryHashes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_, _ = auth.VerifyPassword(password, dummyHash)
 		return nil, ErrInvalidCredentials
@@ -224,12 +234,34 @@ func (s *Service) Login(ctx context.Context, email, password, orgID string, meta
 		s.recordLoginFailure(ctx, userID)
 		return nil, ErrInvalidCredentials
 	}
+	var consumedRecovery []string
+	usedRecovery := false
+	if totpEnabled {
+		if strings.TrimSpace(mfaCode) == "" {
+			return nil, ErrMFARequired
+		}
+		validTOTP := totpSecret != nil && auth.VerifyTOTP(*totpSecret, mfaCode, s.now().UTC())
+		if !validTOTP {
+			rem, recOK := auth.ConsumeRecoveryCode(mfaCode, recoveryHashes)
+			if !recOK {
+				s.recordLoginFailure(ctx, userID)
+				return nil, ErrInvalidMFACode
+			}
+			consumedRecovery = rem
+			usedRecovery = true
+		}
+	}
 	if _, err := s.db.Exec(ctx, `UPDATE users SET failed_login_count=0, locked_until=NULL
 		WHERE id=$1 AND (failed_login_count<>0 OR locked_until IS NOT NULL)`, userID); err != nil {
 		return nil, err
 	}
 	var sess *Session
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		if usedRecovery {
+			if _, err := tx.Exec(ctx, `UPDATE users SET recovery_code_hashes=$2, updated_at=now() WHERE id=$1`, userID, consumedRecovery); err != nil {
+				return err
+			}
+		}
 		p, err := s.pickMembership(ctx, tx, userID, orgID)
 		if err != nil {
 			return err
@@ -239,7 +271,8 @@ func (s *Service) Login(ctx context.Context, email, password, orgID string, meta
 			return err
 		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, ActorUserID: userID, ActorMembershipID: p.MembershipID,
-			Action: "auth.login", EntityType: "user", EntityID: userID})
+			Action: "auth.login", EntityType: "user", EntityID: userID,
+			Metadata: map[string]any{"mfa": totpEnabled, "recovery_used": usedRecovery}})
 	})
 	return sess, err
 }

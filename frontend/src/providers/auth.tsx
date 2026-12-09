@@ -12,7 +12,7 @@ interface AuthValue {
   activeMembership: Membership | null;
   activeRole: string | null;
   can: (permission: string) => boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, mfaCode?: string) => Promise<void>;
   register: (input: { email: string; password: string; full_name: string; organization_name: string }) => Promise<void>;
   acceptInvitation: (input: { token: string; password: string; full_name: string }) => Promise<void>;
   switchOrganization: (organizationId: string) => Promise<void>;
@@ -113,8 +113,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       activeMembership: active,
       activeRole: active?.role ?? null,
       can: (p) => permissions.has(p),
-      login: async (email, password) => {
-        await startSession(await api<Session>("/auth/login", { body: { email, password }, auth: false }));
+      login: async (email, password, mfaCode) => {
+        const body = mfaCode ? { email, password, mfa_code: mfaCode } : { email, password };
+        await startSession(await api<Session>("/auth/login", { body, auth: false }));
       },
       register: async (input) => {
         await startSession(await api<Session>("/auth/register", { body: input, auth: false }));

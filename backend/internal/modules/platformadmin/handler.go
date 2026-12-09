@@ -33,6 +33,10 @@ func (h *Handler) Mount(r chi.Router) {
 		ar.Group(func(pr chi.Router) {
 			pr.Use(h.Authn)
 			pr.Get("/me", h.me)
+			pr.Get("/mfa", h.mfaStatus)
+			pr.Post("/mfa/setup", h.mfaSetup)
+			pr.Post("/mfa/enable", h.mfaEnable)
+			pr.Post("/mfa/disable", h.mfaDisable)
 			pr.Get("/overview", h.overview)
 			pr.Get("/organizations", h.listOrganizations)
 			pr.Patch("/organizations/{orgID}/status", h.updateOrgStatus)
@@ -65,12 +69,50 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
+		MFACode  string `json:"mfa_code"`
 	}
 	if !httpx.Decode(w, r, &in) {
 		return
 	}
-	sess, err := h.svc.Login(r.Context(), in.Email, in.Password, meta(r))
+	sess, err := h.svc.LoginWithMFA(r.Context(), in.Email, in.Password, in.MFACode, meta(r))
 	h.respond(w, r, http.StatusOK, sess, err)
+}
+
+func (h *Handler) mfaStatus(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PlatformPrincipalFrom(r.Context())
+	st, err := h.svc.GetMFAStatus(r.Context(), p.AdminID)
+	h.respond(w, r, http.StatusOK, st, err)
+}
+
+func (h *Handler) mfaSetup(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PlatformPrincipalFrom(r.Context())
+	setup, err := h.svc.SetupMFA(r.Context(), p.AdminID)
+	h.respond(w, r, http.StatusOK, setup, err)
+}
+
+func (h *Handler) mfaEnable(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PlatformPrincipalFrom(r.Context())
+	var in struct {
+		Code string `json:"code"`
+	}
+	if !httpx.Decode(w, r, &in) {
+		return
+	}
+	res, err := h.svc.EnableMFA(r.Context(), p.AdminID, in.Code, meta(r))
+	h.respond(w, r, http.StatusOK, res, err)
+}
+
+func (h *Handler) mfaDisable(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PlatformPrincipalFrom(r.Context())
+	var in struct {
+		Password string `json:"password"`
+		Code     string `json:"code"`
+	}
+	if !httpx.Decode(w, r, &in) {
+		return
+	}
+	err := h.svc.DisableMFA(r.Context(), p.AdminID, in.Password, in.Code, meta(r))
+	h.respond(w, r, http.StatusOK, map[string]bool{"enabled": false}, err)
 }
 
 func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
@@ -175,9 +217,13 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, r, http.StatusUnprocessableEntity, "invalid_input", err.Error())
 	case errors.Is(err, ErrInvalidCredentials), errors.Is(err, ErrUnauthenticated):
 		httpx.Error(w, r, http.StatusUnauthorized, "unauthenticated", err.Error())
+	case errors.Is(err, ErrMFARequired):
+		httpx.Error(w, r, http.StatusUnauthorized, "mfa_required", err.Error())
+	case errors.Is(err, ErrInvalidMFACode):
+		httpx.Error(w, r, http.StatusUnauthorized, "invalid_mfa_code", err.Error())
 	case errors.Is(err, ErrNotFound):
 		httpx.Error(w, r, http.StatusNotFound, "not_found", err.Error())
-	case errors.Is(err, ErrEmailTaken):
+	case errors.Is(err, ErrEmailTaken), errors.Is(err, ErrConflict):
 		httpx.Error(w, r, http.StatusConflict, "conflict", err.Error())
 	default:
 		httpx.Internal(w, r, h.log, "platform_admin_error", err)

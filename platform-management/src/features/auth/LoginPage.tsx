@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { BrandLogo } from "@/components/BrandLogo";
+import { ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
 import { useAdminAuth } from "@/providers/auth";
 
@@ -11,6 +12,8 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
+  const [needMFA, setNeedMFA] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   if (status === "authenticated") return <Navigate to="/" replace />;
@@ -20,10 +23,19 @@ export function LoginPage() {
     if (!email.trim() || !password) return;
     setSubmitting(true);
     try {
-      await login(email.trim(), password);
+      if (needMFA) {
+        await login(email.trim(), password, mfaCode.trim());
+      } else {
+        await login(email.trim(), password);
+      }
       navigate("/", { replace: true });
     } catch (err) {
-      toast.error(errorMessage(err));
+      if (err instanceof ApiError && err.code === "mfa_required") {
+        setNeedMFA(true);
+        toast.info("Masukkan kode MFA 6 digit atau recovery code Anda.");
+      } else {
+        toast.error(errorMessage(err));
+      }
     } finally {
       setSubmitting(false);
     }
@@ -91,12 +103,30 @@ export function LoginPage() {
             />
           </div>
 
+          {needMFA && (
+            <div>
+              <label htmlFor="admin-mfa" className="mb-1.5 block text-xs font-medium text-foreground">
+                Kode MFA / Recovery Code
+              </label>
+              <input
+                id="admin-mfa"
+                type="text"
+                required
+                autoComplete="one-time-code"
+                placeholder="123456 atau XXXX-XXXX"
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              />
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={submitting}
             className="w-full rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/20 transition-all hover:opacity-95 disabled:opacity-50"
           >
-            {submitting ? "Memproses..." : "Masuk"}
+            {submitting ? "Memproses..." : needMFA ? "Verifikasi & Masuk" : "Masuk"}
           </button>
         </form>
 

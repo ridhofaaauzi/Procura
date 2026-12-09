@@ -1,6 +1,6 @@
 import { Suspense, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
-import { AlertTriangle, Building2, LogOut, Menu, Moon, Sun } from "lucide-react";
+import { AlertTriangle, Building2, LogOut, Menu, Moon, ShieldCheck, Sun } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -164,18 +164,25 @@ function SidebarContent({ onNavigate }: NavProps) {
             </div>
           </div>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-full justify-center bg-background"
-          onClick={async () => {
-            onNavigate?.();
-            await logout();
-            navigate("/login", { replace: true });
-          }}
-        >
-          <LogOut className="size-4" /> Keluar
-        </Button>
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="outline" size="sm" className="justify-center bg-background" asChild onClick={onNavigate}>
+            <Link to="/security">
+              <ShieldCheck className="size-3.5" /> Keamanan
+            </Link>
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="justify-center bg-background"
+            onClick={async () => {
+              onNavigate?.();
+              await logout();
+              navigate("/login", { replace: true });
+            }}
+          >
+            <LogOut className="size-3.5" /> Keluar
+          </Button>
+        </div>
       </div>
     </div>
   );

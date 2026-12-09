@@ -38,11 +38,19 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Post("/auth/refresh", h.refresh)
 	r.Post("/auth/logout", h.logout)
 	r.Post("/auth/switch-org", h.switchOrg)
+	r.Post("/auth/forgot-password", h.forgotPassword)
+	r.Post("/auth/reset-password", h.resetPassword)
 	r.Post("/invitations/accept", h.acceptInvitation)
 
 	r.Group(func(pr chi.Router) {
 		pr.Use(h.Authn)
 		pr.Get("/me", h.me)
+		pr.Get("/auth/sessions", h.listSessions)
+		pr.Post("/auth/sessions/revoke-all", h.revokeAllSessions)
+		pr.Get("/auth/mfa", h.mfaStatus)
+		pr.Post("/auth/mfa/setup", h.mfaSetup)
+		pr.Post("/auth/mfa/enable", h.mfaEnable)
+		pr.Post("/auth/mfa/disable", h.mfaDisable)
 		pr.With(h.authz.Require("member.invite")).Post("/invitations", h.createInvitation)
 	})
 }
@@ -87,12 +95,85 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		Email          string `json:"email"`
 		Password       string `json:"password"`
 		OrganizationID string `json:"organization_id"`
+		MFACode        string `json:"mfa_code"`
 	}
 	if !httpx.Decode(w, r, &in) {
 		return
 	}
-	sess, err := h.svc.Login(r.Context(), in.Email, in.Password, in.OrganizationID, meta(r))
+	sess, err := h.svc.LoginWithMFA(r.Context(), in.Email, in.Password, in.OrganizationID, in.MFACode, meta(r))
 	h.respond(w, r, http.StatusOK, sess, err)
+}
+
+func (h *Handler) forgotPassword(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Email string `json:"email"`
+	}
+	if !httpx.Decode(w, r, &in) {
+		return
+	}
+	res, err := h.svc.RequestPasswordReset(r.Context(), in.Email, meta(r))
+	h.respond(w, r, http.StatusOK, res, err)
+}
+
+func (h *Handler) resetPassword(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Token       string `json:"token"`
+		NewPassword string `json:"new_password"`
+	}
+	if !httpx.Decode(w, r, &in) {
+		return
+	}
+	err := h.svc.ResetPassword(r.Context(), in.Token, in.NewPassword, meta(r))
+	h.respond(w, r, http.StatusOK, map[string]string{"status": "ok"}, err)
+}
+
+func (h *Handler) listSessions(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	items, err := h.svc.ListSessions(r.Context(), p.UserID)
+	h.respond(w, r, http.StatusOK, map[string]any{"items": items}, err)
+}
+
+func (h *Handler) revokeAllSessions(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	n, err := h.svc.RevokeAllSessions(r.Context(), p)
+	h.respond(w, r, http.StatusOK, map[string]any{"revoked": n}, err)
+}
+
+func (h *Handler) mfaStatus(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	st, err := h.svc.GetMFAStatus(r.Context(), p.UserID)
+	h.respond(w, r, http.StatusOK, st, err)
+}
+
+func (h *Handler) mfaSetup(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	setup, err := h.svc.SetupMFA(r.Context(), p.UserID)
+	h.respond(w, r, http.StatusOK, setup, err)
+}
+
+func (h *Handler) mfaEnable(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	var in struct {
+		Code string `json:"code"`
+	}
+	if !httpx.Decode(w, r, &in) {
+		return
+	}
+	res, err := h.svc.EnableMFA(r.Context(), p, in.Code)
+	h.respond(w, r, http.StatusOK, res, err)
+}
+
+func (h *Handler) mfaDisable(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	var in struct {
+		Password string `json:"password"`
+		Code     string `json:"code"`
+	}
+	if !httpx.Decode(w, r, &in) {
+		return
+	}
+	err := h.svc.DisableMFA(r.Context(), p, in.Password, in.Code)
+	h.respond(w, r, http.StatusOK, map[string]bool{"enabled": false}, err)
 }
 
 func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
@@ -188,8 +269,12 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	status, code := http.StatusInternalServerError, "internal_error"
 	switch {
-	case errors.Is(err, ErrInvalidInput):
+	case errors.Is(err, ErrInvalidInput), errors.Is(err, ErrWeakPassword):
 		status, code = http.StatusUnprocessableEntity, "invalid_input"
+	case errors.Is(err, ErrMFARequired):
+		status, code = http.StatusUnauthorized, "mfa_required"
+	case errors.Is(err, ErrInvalidMFACode):
+		status, code = http.StatusUnauthorized, "invalid_mfa_code"
 	case errors.Is(err, ErrEmailTaken), errors.Is(err, ErrConflict):
 		status, code = http.StatusConflict, "conflict"
 	case errors.Is(err, ErrInvalidCredentials), errors.Is(err, ErrInvalidToken), errors.Is(err, ErrUnauthenticated):

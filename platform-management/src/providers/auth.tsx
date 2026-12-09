@@ -6,7 +6,7 @@ import type { AdminProfile, AdminSession } from "@/lib/types";
 interface AuthContextValue {
   status: "loading" | "authenticated" | "anonymous";
   admin: AdminProfile | null;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, mfaCode?: string) => Promise<void>;
   logout: () => void;
 }
 
@@ -51,10 +51,11 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string, mfaCode?: string) => {
+    const body = mfaCode ? { email, password, mfa_code: mfaCode } : { email, password };
     const sess = await adminApi<AdminSession>("/auth/login", {
       method: "POST",
-      body: { email, password },
+      body,
       auth: false,
     });
     setAdminToken(sess.access_token);

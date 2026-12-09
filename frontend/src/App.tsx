@@ -33,6 +33,9 @@ const POListPage = page(() => import("@/features/po/POListPage"), "POListPage");
 const PODetailPage = page(() => import("@/features/po/PODetailPage"), "PODetailPage");
 const GRNListPage = page(() => import("@/features/grn/GRNListPage"), "GRNListPage");
 const AcceptInvitationPage = page(() => import("@/features/auth/AcceptInvitationPage"), "AcceptInvitationPage");
+const ForgotPasswordPage = page(() => import("@/features/auth/PasswordResetPages"), "ForgotPasswordPage");
+const ResetPasswordPage = page(() => import("@/features/auth/PasswordResetPages"), "ResetPasswordPage");
+const SecurityPage = page(() => import("@/features/auth/SecurityPage"), "SecurityPage");
 
 function RequireAuth() {
   const { status } = useAuth();
@@ -57,6 +60,22 @@ export function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route
+        path="/forgot-password"
+        element={
+          <Suspense fallback={null}>
+            <ForgotPasswordPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/reset-password"
+        element={
+          <Suspense fallback={null}>
+            <ResetPasswordPage />
+          </Suspense>
+        }
+      />
+      <Route
         path="/accept-invitation"
         element={
           <Suspense fallback={null}>
@@ -74,6 +93,7 @@ export function App() {
           <Route path="/purchase-requests/:id" element={<PRDetailPage />} />
           <Route path="/approvals" element={guarded(ACCESS.approve, <InboxPage />)} />
           <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/security" element={<SecurityPage />} />
           <Route path="/departments" element={guarded(ACCESS.departmentRead, <DepartmentsPage />)} />
           <Route path="/departments/:id" element={guarded(ACCESS.departmentRead, <DepartmentDetailPage />)} />
           <Route path="/budgets" element={guarded(ACCESS.budgetRead, <BudgetsPage />)} />

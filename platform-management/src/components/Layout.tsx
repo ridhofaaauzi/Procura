@@ -17,6 +17,7 @@ const NAV_GROUPS = [
       { to: "/organizations", label: "Organisasi & Paket", icon: Building2, end: false },
       { to: "/billing", label: "Tagihan & Webhook", icon: CreditCard, end: false },
       { to: "/audit-logs", label: "Audit Log Operator", icon: ScrollText, end: false },
+      { to: "/security", label: "Keamanan & MFA", icon: ShieldCheck, end: false },
     ],
   },
 ];

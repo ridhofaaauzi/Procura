@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { BrandLogo } from "@/components/BrandLogo";
 import { errorMessage } from "@/components/common";
+import { ApiError } from "@/lib/api";
 import { useAuth } from "@/providers/auth";
 import { DEFAULT_LANDING, safeRedirect } from "@/lib/redirect";
 
@@ -95,6 +96,8 @@ export function LoginPage() {
   const target = useRedirectTarget();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
+  const [needMFA, setNeedMFA] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -105,10 +108,15 @@ export function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      await login(email, password);
+      await login(email, password, needMFA ? mfaCode.trim() : undefined);
       navigate(target, { replace: true });
     } catch (err) {
-      setError(errorMessage(err));
+      if (err instanceof ApiError && err.code === "mfa_required") {
+        setNeedMFA(true);
+        setError("Masukkan kode 6 digit dari aplikasi autentikator atau recovery code Anda.");
+      } else {
+        setError(errorMessage(err));
+      }
     } finally {
       setBusy(false);
     }
@@ -122,16 +130,35 @@ export function LoginPage() {
           <Input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="password">Password</Label>
+          <div className="flex items-center justify-between">
+            <Label htmlFor="password">Password</Label>
+            <Link to="/forgot-password" className="text-xs text-muted-foreground underline hover:text-foreground">
+              Lupa password?
+            </Link>
+          </div>
           <Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </div>
+        {needMFA && (
+          <div className="space-y-2">
+            <Label htmlFor="mfa-code">Kode MFA / Recovery Code</Label>
+            <Input
+              id="mfa-code"
+              inputMode="text"
+              autoComplete="one-time-code"
+              placeholder="123456 atau XXXX-XXXX"
+              value={mfaCode}
+              onChange={(e) => setMfaCode(e.target.value)}
+              required
+            />
+          </div>
+        )}
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
         )}
-        <Button type="submit" className="w-full" disabled={busy || !email || !password}>
-          {busy ? "Memproses..." : "Masuk"}
+        <Button type="submit" className="w-full" disabled={busy || !email || !password || (needMFA && !mfaCode.trim())}>
+          {busy ? "Memproses..." : needMFA ? "Verifikasi & Masuk" : "Masuk"}
         </Button>
         <p className="text-center text-sm text-muted-foreground">
           Belum punya organisasi?{" "}
