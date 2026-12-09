@@ -28,6 +28,7 @@ type Config struct {
 	AttachmentsDir                                       string // direktori penyimpanan lampiran dokumen (TBD-09)
 	MidtransServerKey                                    string // server key Midtrans (opsional; kosong = mode billing internal)
 	MidtransIsProduction                                 bool   // false = sandbox, true = production
+	MetricsToken                                         string // bearer token untuk GET /metrics (kosong = nonaktif)
 
 	// Hardening HTTP dan database.
 	RequestTimeout       time.Duration // batas waktu per request (context)
@@ -95,6 +96,7 @@ func Load() (Config, error) {
 		AttachmentsDir:       getenv("ATTACHMENTS_DIR", "./data/attachments"),
 		MidtransServerKey:    os.Getenv("MIDTRANS_SERVER_KEY"),
 		MidtransIsProduction: strings.EqualFold(os.Getenv("MIDTRANS_IS_PRODUCTION"), "true") || os.Getenv("MIDTRANS_IS_PRODUCTION") == "1",
+		MetricsToken:         strings.TrimSpace(os.Getenv("METRICS_TOKEN")),
 	}
 
 	secs, err := strconv.Atoi(getenv("SHUTDOWN_TIMEOUT_SECONDS", "15"))

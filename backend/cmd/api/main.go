@@ -119,8 +119,19 @@ func run() error {
 		Addr: cfg.HTTPAddr,
 		Handler: server.NewRouterWith(server.Options{
 			HSTS: cfg.IsProduction(), RequestTimeout: cfg.RequestTimeout, CORSOrigins: cfg.CORSAllowedOrigins, TrustedProxies: cfg.TrustedProxies,
-			APILimiter:  httpx.NewLimiter(cfg.RateLimitAPIPerMin, cfg.RateLimitAPIBurst),
-			AuthLimiter: httpx.NewLimiter(cfg.RateLimitAuthPerMin, cfg.RateLimitAuthBurst),
+			APILimiter:   httpx.NewLimiter(cfg.RateLimitAPIPerMin, cfg.RateLimitAPIBurst),
+			AuthLimiter:  httpx.NewLimiter(cfg.RateLimitAuthPerMin, cfg.RateLimitAuthBurst),
+			MetricsToken: cfg.MetricsToken,
+			MetricsProbe: func(ctx context.Context) (server.DBMetrics, error) {
+				var m server.DBMetrics
+				err := pool.QueryRow(ctx, `SELECT
+					(SELECT count(*) FROM outbound_emails WHERE status='pending'),
+					(SELECT count(*) FROM outbound_emails WHERE status='failed'),
+					(SELECT count(*) FROM organization_subscriptions WHERE status='past_due'),
+					(SELECT count(*) FROM subscription_invoices WHERE status='open')`).
+					Scan(&m.OutboundEmailsPending, &m.OutboundEmailsFailed, &m.SubscriptionsPastDue, &m.InvoicesOpen)
+				return m, err
+			},
 		}, log, pool, identityHandler.Mount,
 			func(r chi.Router) { accessHandler.Mount(r, identityHandler.Authn) },
 			func(r chi.Router) { auditHandler.Mount(r, identityHandler.Authn, accessHandler.Require) },

@@ -28,6 +28,8 @@ type Options struct {
 	TrustedProxies int            // jumlah reverse proxy tepercaya di depan aplikasi (untuk IP klien)
 	APILimiter     *httpx.Limiter // pembatas per IP untuk seluruh /api/v1
 	AuthLimiter    *httpx.Limiter // pembatas per IP, lebih ketat, untuk endpoint publik autentikasi
+	MetricsToken   string         // bearer token untuk GET /metrics (kosong = endpoint /metrics dinonaktifkan)
+	MetricsProbe   MetricsProbe   // opsional: ambil metrik antrean DB untuk /metrics
 }
 
 // NewRouter membuat router tanpa pembatasan tambahan; lihat NewRouterWith untuk konfigurasi produksi.
@@ -48,9 +50,10 @@ func isStrictRateLimitPath(r *http.Request) bool {
 // mounts mendaftarkan route modul pada /api/v1.
 func NewRouterWith(opts Options, log *slog.Logger, db Pinger, mounts ...func(chi.Router)) http.Handler {
 	r := chi.NewRouter()
-	// Urutan: IP klien dulu (dipakai audit dan pembatas), lalu id request, header, CORS, audit, recover, log, timeout.
+	metrics := newMetricsCollector()
+	// Urutan: IP klien dulu (dipakai audit dan pembatas), lalu id request, header, CORS, audit, recover, log, metrics, timeout.
 	r.Use(httpx.RealIP(opts.TrustedProxies), httpx.RequestID, httpx.SecurityHeaders(opts.HSTS), httpx.CORS(opts.CORSOrigins),
-		audit.Middleware, httpx.Recover(log), httpx.Logging(log), httpx.Timeout(opts.RequestTimeout))
+		audit.Middleware, httpx.Recover(log), httpx.Logging(log), metrics.middleware, httpx.Timeout(opts.RequestTimeout))
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -64,6 +67,9 @@ func NewRouterWith(opts Options, log *slog.Logger, db Pinger, mounts ...func(chi
 		}
 		httpx.JSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
+	if opts.MetricsToken != "" {
+		r.Get("/metrics", metrics.handler(opts.MetricsToken, opts.MetricsProbe))
+	}
 
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Use(httpx.RateLimit(opts.APILimiter, nil), httpx.RateLimit(opts.AuthLimiter, isStrictRateLimitPath))
