@@ -4,6 +4,7 @@ import { Building2, CreditCard, LayoutDashboard, LogOut, Menu, ScrollText, Shiel
 import { BrandLogo } from "@/components/BrandLogo";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PageLoader } from "@/components/Feedback";
+import { OfflineBanner } from "@/components/OfflineBanner";
 import { useAdminAuth } from "@/providers/auth";
 
 const NAV_GROUPS = [
@@ -137,6 +138,7 @@ export function Layout() {
         </header>
 
         <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 p-4 md:p-6 lg:p-8">
+          <OfflineBanner />
           <ErrorBoundary>
             <Suspense fallback={<PageLoader />}>
               <Outlet />

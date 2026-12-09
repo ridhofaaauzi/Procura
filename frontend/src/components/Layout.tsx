@@ -7,6 +7,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { BrandLogo } from "@/components/BrandLogo";
 import { PageSkeleton, errorMessage } from "@/components/common";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { OfflineBanner } from "@/components/OfflineBanner";
 import { OptionSelect } from "@/components/OptionSelect";
 import { useAuth } from "@/providers/auth";
 import { NAV_ITEMS, groupNav } from "@/lib/navigation";
@@ -243,6 +244,7 @@ export function Layout() {
           <ThemeToggle />
         </header>
         <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 p-4 md:p-8 print:max-w-none print:p-0">
+          <OfflineBanner />
           <PastDueBanner />
           <ErrorBoundary>
             <Suspense fallback={<PageSkeleton />}>
