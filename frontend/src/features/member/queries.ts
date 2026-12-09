@@ -5,6 +5,7 @@ import type { Member, MemberPermissionsDetail, PermissionCatalogItem, Role } fro
 export const memberKeys = {
   all: ["members"] as const,
   list: () => [...memberKeys.all, "list"] as const,
+  invitations: () => [...memberKeys.all, "invitations"] as const,
   roles: () => [...memberKeys.all, "roles"] as const,
   permissions: () => [...memberKeys.all, "permissions"] as const,
   memberPermissions: (membershipId: string) => [...memberKeys.all, "permissions", membershipId] as const,
@@ -72,6 +73,23 @@ export function useUpdateRolePermissions() {
   });
 }
 
+export function useCreateRole() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { code: string; name: string; permissions: string[] }) =>
+      api<Role>("/roles", { method: "POST", body: input }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: memberKeys.all }),
+  });
+}
+
+export function useDeleteRole() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (roleId: string) => api<void>(`/roles/${roleId}`, { method: "DELETE" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: memberKeys.all }),
+  });
+}
+
 export function useChangeRole() {
   const qc = useQueryClient();
   return useMutation({
@@ -89,9 +107,42 @@ export interface Invitation {
   expires_at: string;
 }
 
+export interface PendingInvitation {
+  id: string;
+  email: string;
+  role_code: string;
+  role_name: string;
+  expires_at: string;
+  created_at: string;
+}
+
+export function useInvitations(enabled = true) {
+  return useQuery({
+    queryKey: memberKeys.invitations(),
+    queryFn: ({ signal }) => api<{ items: PendingInvitation[] }>("/invitations", { signal }),
+    enabled,
+  });
+}
+
 export function useInvite() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: { email: string; role: string }) => api<Invitation>("/invitations", { body: input }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: memberKeys.invitations() });
+      void qc.invalidateQueries({ queryKey: ["billing"] });
+    },
+  });
+}
+
+export function useRevokeInvitation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`/invitations/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: memberKeys.invitations() });
+      void qc.invalidateQueries({ queryKey: ["billing"] });
+    },
   });
 }
 

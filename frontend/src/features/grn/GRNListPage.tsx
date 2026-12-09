@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -8,9 +9,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EmptyState, ErrorState, ListSkeleton, PageHeader } from "@/components/common";
 import { ExportButton } from "@/components/ExportButton";
 import { OptionSelect } from "@/components/OptionSelect";
+import { ReasonDialog } from "@/components/ReasonDialog";
 import { formatDate, formatDateTime } from "@/lib/format";
+import { PERM } from "@/lib/permissions";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { useGRNDetail, useGRNList } from "./queries";
+import { useAuth } from "@/providers/auth";
+import { useGRNDetail, useGRNList, useVoidGRN } from "./queries";
 
 const STATUS_OPTIONS = [
   { value: "", label: "Semua status" },
@@ -25,13 +29,17 @@ const CONDITION_LABEL: Record<string, string> = {
 };
 
 export function GRNListPage() {
+  const { can } = useAuth();
+  const canManage = can(PERM.PO_MANAGE);
   const [status, setStatus] = useState("");
   const [q, setQ] = useState("");
   const debouncedQ = useDebouncedValue(q, 300);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [voidTarget, setVoidTarget] = useState<{ id: string; number: string } | null>(null);
 
   const list = useGRNList({ status, q: debouncedQ });
   const detail = useGRNDetail(selectedId);
+  const voidGRN = useVoidGRN();
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
 
   return (
@@ -185,10 +193,39 @@ export function GRNListPage() {
                   ))}
                 </TableBody>
               </Table>
+              {canManage && detail.data.status === "recorded" && (
+                <div className="flex justify-end pt-2">
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => setVoidTarget({ id: detail.data.id, number: detail.data.number })}
+                  >
+                    Batalkan (Void) GRN
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </DialogContent>
       </Dialog>
+
+      {voidTarget && (
+        <ReasonDialog
+          open
+          onOpenChange={(o) => !o && setVoidTarget(null)}
+          title={`Batalkan ${voidTarget.number}?`}
+          description="Kuantitas pada GRN ini akan dikembalikan ke sisa penerimaan PO. Aksi ini tidak dapat dibatalkan."
+          confirmLabel="Batalkan GRN"
+          destructive
+          reasonLabel="Alasan pembatalan"
+          reasonRequired
+          onConfirm={async (reason) => {
+            await voidGRN.mutateAsync({ id: voidTarget.id, reason });
+            toast.success(`${voidTarget.number} dibatalkan`);
+            setSelectedId(null);
+          }}
+        />
+      )}
     </div>
   );
 }

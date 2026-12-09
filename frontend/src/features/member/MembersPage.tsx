@@ -11,10 +11,11 @@ import { OptionSelect } from "@/components/OptionSelect";
 import { PlanUpgradeNotice } from "@/features/billing/PlanUpgradeNotice";
 import { useEntitlements } from "@/features/billing/queries";
 import { useAuth } from "@/providers/auth";
+import { formatDateTime } from "@/lib/format";
 import { PERM } from "@/lib/permissions";
 import type { Member, Role } from "@/lib/types";
 import { MemberOverridesDialog } from "./MemberOverridesDialog";
-import { useChangeRole, useInvite, useMembers, useRoles } from "./queries";
+import { useChangeRole, useInvitations, useInvite, useMembers, useRevokeInvitation, useRoles } from "./queries";
 
 const OWNER = "owner";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -27,7 +28,10 @@ export function MembersPage() {
   const members = useMembers();
   const entitlements = useEntitlements();
   const canManage = can(PERM.MEMBER_MANAGE);
-  const roles = useRoles(canManage || can(PERM.MEMBER_INVITE));
+  const canInvite = can(PERM.MEMBER_INVITE);
+  const roles = useRoles(canManage || canInvite);
+  const invitations = useInvitations(canInvite);
+  const revokeInvite = useRevokeInvitation();
   const changeRole = useChangeRole();
   const [inviting, setInviting] = useState(false);
   const [inspecting, setInspecting] = useState<Member | null>(null);
@@ -128,6 +132,48 @@ export function MembersPage() {
           </Table>
         </div>
       )}
+      {canInvite && (invitations.data?.items.length ?? 0) > 0 && (
+        <div className="mt-6 space-y-2">
+          <h2 className="text-sm font-semibold text-foreground">Undangan Menunggu ({invitations.data?.items.length})</h2>
+          <div className="rounded-lg border bg-background">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Email</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead>Berlaku Hingga</TableHead>
+                  <TableHead className="w-1" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {invitations.data?.items.map((inv) => (
+                  <TableRow key={inv.id}>
+                    <TableCell className="font-medium">{inv.email}</TableCell>
+                    <TableCell>{inv.role_name}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{formatDateTime(inv.expires_at)}</TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={revokeInvite.isPending}
+                        onClick={() =>
+                          revokeInvite.mutate(inv.id, {
+                            onSuccess: () => toast.success(`Undangan untuk ${inv.email} dibatalkan`),
+                            onError: (err) => toast.error(errorMessage(err)),
+                          })
+                        }
+                      >
+                        Batalkan
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      )}
+
       {inviting && <InviteDialog roles={assignable} onClose={() => setInviting(false)} />}
       {inspecting && <MemberOverridesDialog member={inspecting} canManage={canManage && inspecting.membership_id !== myMembership} onClose={() => setInspecting(null)} />}
     </div>

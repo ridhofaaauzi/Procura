@@ -80,6 +80,8 @@ func (h *Handler) Mount(r chi.Router, authn func(http.Handler) http.Handler) {
 		pr.Get("/me/permissions", h.myPermissions)
 		pr.With(h.Require("member.read")).Get("/permissions", h.listPermissions)
 		pr.With(h.Require("member.read")).Get("/roles", h.listRoles)
+		pr.With(h.Require("role.manage")).Post("/roles", h.createRole)
+		pr.With(h.Require("role.manage")).Delete("/roles/{roleID}", h.deleteRole)
 		pr.With(h.Require("role.manage")).Put("/roles/{roleID}/permissions", h.setRolePermissions)
 		pr.With(h.Require("member.read")).Get("/members", h.listMembers)
 		pr.With(h.Require("member.read")).Get("/members/{membershipID}/permissions", h.memberPermissions)
@@ -104,6 +106,25 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFrom(r.Context())
 	v, err := h.svc.ListRoles(r.Context(), p.OrgID)
 	h.respond(w, r, v, err)
+}
+
+func (h *Handler) createRole(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	var in CreateRoleInput
+	if !httpx.Decode(w, r, &in) {
+		return
+	}
+	role, err := h.svc.CreateRole(r.Context(), p, in)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, role)
+}
+
+func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	h.respondEmpty(w, r, h.svc.DeleteRole(r.Context(), p, chi.URLParam(r, "roleID")))
 }
 
 func (h *Handler) setRolePermissions(w http.ResponseWriter, r *http.Request) {
@@ -184,6 +205,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, r, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, ErrInvalidInput):
 		httpx.Error(w, r, http.StatusUnprocessableEntity, "invalid_input", err.Error())
+	case errors.Is(err, ErrConflict):
+		httpx.Error(w, r, http.StatusConflict, "conflict", err.Error())
 	default:
 		httpx.Internal(w, r, h.log, "access_error", err)
 	}

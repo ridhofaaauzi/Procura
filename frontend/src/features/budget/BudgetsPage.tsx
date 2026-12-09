@@ -12,8 +12,9 @@ import { OptionSelect } from "@/components/OptionSelect";
 import { useAuth } from "@/providers/auth";
 import { formatRupiah } from "@/lib/format";
 import { PERM } from "@/lib/permissions";
+import type { Budget } from "@/lib/types";
 import { useDepartments } from "@/features/pr/queries";
-import { useBudgetList, useCreateBudget, validAmount } from "./queries";
+import { useBudgetList, useCreateBudget, useUpdateBudget, validAmount } from "./queries";
 
 const ORG_WIDE = "org";
 
@@ -22,6 +23,8 @@ export function BudgetsPage() {
   const [params, setParams] = useSearchParams();
   const fiscalYear = params.get("year") ?? String(new Date().getFullYear());
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<Budget | null>(null);
+  const canManage = can(PERM.BUDGET_MANAGE);
 
   const list = useBudgetList({ fiscalYear, departmentId: "" });
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
@@ -68,6 +71,7 @@ export function BudgetsPage() {
                   <TableHead className="text-right">Terpakai</TableHead>
                   <TableHead className="text-right">Tersedia</TableHead>
                   <TableHead className="w-32">Penggunaan</TableHead>
+                  {canManage && <TableHead className="w-1" />}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -92,6 +96,13 @@ export function BudgetsPage() {
                         </div>
                         <span className="text-xs text-muted-foreground">{pct}%</span>
                       </TableCell>
+                      {canManage && (
+                        <TableCell className="text-right">
+                          <Button variant="ghost" size="sm" onClick={() => setEditing(b)}>
+                            Ubah
+                          </Button>
+                        </TableCell>
+                      )}
                     </TableRow>
                   );
                 })}
@@ -109,7 +120,36 @@ export function BudgetsPage() {
       )}
 
       {creating && <CreateBudgetDialog defaultYear={fiscalYear} onClose={() => setCreating(false)} />}
+      {editing && <EditBudgetDialog budget={editing} onClose={() => setEditing(null)} />}
     </div>
+  );
+}
+
+function EditBudgetDialog({ budget, onClose }: { budget: Budget; onClose: () => void }) {
+  const update = useUpdateBudget(budget.id);
+  const [amount, setAmount] = useState(budget.amount);
+  const ok = validAmount(amount);
+  const committed = Number(budget.reserved_amount) + Number(budget.used_amount);
+
+  return (
+    <FormDialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`Ubah anggaran — ${budget.department_name ?? "Seluruh organisasi"}`}
+      description={`Tahun ${budget.fiscal_year}. Tidak boleh di bawah jumlah yang sudah direservasi dan terpakai (${formatRupiah(committed)}).`}
+      submitLabel="Simpan"
+      canSubmit={ok && amount.trim() !== budget.amount}
+      onSubmit={async () => {
+        await update.mutateAsync(amount.trim());
+        toast.success("Anggaran diubah");
+      }}
+    >
+      <div className="space-y-2">
+        <Label htmlFor="edit-budget-amount">Jumlah anggaran (Rp)</Label>
+        <Input id="edit-budget-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        {amount !== "" && !ok && <FieldError message="Angka > 0, maksimum 2 desimal" />}
+      </div>
+    </FormDialog>
   );
 }
 

@@ -13,7 +13,8 @@ import { useAuth } from "@/providers/auth";
 import { PERM, canAny } from "@/lib/permissions";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { memberOptions, useMembers } from "@/features/member/queries";
-import { useCreateDepartment, useDepartmentList } from "./queries";
+import type { DepartmentFull } from "@/lib/types";
+import { useCreateDepartment, useDepartmentList, useUpdateDepartment } from "./queries";
 
 const STATUS_LABEL: Record<string, string> = { active: "Aktif", inactive: "Nonaktif" };
 const ALL = "";
@@ -25,6 +26,7 @@ export function DepartmentsPage() {
   const status = params.get("status") ?? ALL;
   const q = params.get("q") ?? "";
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<DepartmentFull | null>(null);
 
   const setParam = (key: string, value: string) =>
     setParams(
@@ -90,6 +92,7 @@ export function DepartmentsPage() {
                   <TableHead>Nama</TableHead>
                   <TableHead>Manajer</TableHead>
                   <TableHead>Status</TableHead>
+                  {canManage && <TableHead className="w-1" />}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -105,6 +108,13 @@ export function DepartmentsPage() {
                     <TableCell>
                       <StatusBadge status={d.status} label={STATUS_LABEL[d.status] ?? d.status} />
                     </TableCell>
+                    {canManage && (
+                      <TableCell className="text-right">
+                        <Button variant="ghost" size="sm" onClick={() => setEditing(d)}>
+                          Ubah
+                        </Button>
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>
@@ -121,7 +131,65 @@ export function DepartmentsPage() {
       )}
 
       {creating && <CreateDepartmentDialog onClose={() => setCreating(false)} />}
+      {editing && <EditDepartmentDialog dept={editing} onClose={() => setEditing(null)} />}
     </div>
+  );
+}
+
+function EditDepartmentDialog({ dept, onClose }: { dept: DepartmentFull; onClose: () => void }) {
+  const { can } = useAuth();
+  const update = useUpdateDepartment(dept.id);
+  const members = useMembers(can(PERM.MEMBER_READ));
+  const [name, setName] = useState(dept.name);
+  const [status, setStatus] = useState(dept.status);
+  const [manager, setManager] = useState(dept.manager_membership_id ?? "");
+
+  return (
+    <FormDialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`Ubah departemen — ${dept.code}`}
+      submitLabel="Simpan"
+      canSubmit={name.trim().length > 0}
+      onSubmit={async () => {
+        await update.mutateAsync({
+          name: name.trim(),
+          status,
+          manager_membership_id: manager || null,
+        });
+        toast.success("Departemen diperbarui");
+      }}
+    >
+      <div className="space-y-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="edit-dept-name">Nama departemen</Label>
+          <Input id="edit-dept-name" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="edit-dept-status">Status</Label>
+          <OptionSelect
+            id="edit-dept-status"
+            ariaLabel="Status departemen"
+            value={status}
+            onChange={setStatus}
+            options={Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))}
+          />
+        </div>
+        {can(PERM.MEMBER_READ) && (
+          <div className="space-y-1.5">
+            <Label htmlFor="edit-dept-mgr">Manajer (opsional)</Label>
+            <OptionSelect
+              id="edit-dept-mgr"
+              ariaLabel="Manajer departemen"
+              value={manager}
+              onChange={setManager}
+              noneLabel="Tanpa manajer"
+              options={(members.data ?? []).filter((m) => m.status === "active").map((m) => ({ value: m.membership_id, label: m.full_name }))}
+            />
+          </div>
+        )}
+      </div>
+    </FormDialog>
   );
 }
 

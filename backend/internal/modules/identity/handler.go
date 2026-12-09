@@ -51,7 +51,9 @@ func (h *Handler) Mount(r chi.Router) {
 		pr.Post("/auth/mfa/setup", h.mfaSetup)
 		pr.Post("/auth/mfa/enable", h.mfaEnable)
 		pr.Post("/auth/mfa/disable", h.mfaDisable)
+		pr.With(h.authz.Require("member.invite")).Get("/invitations", h.listInvitations)
 		pr.With(h.authz.Require("member.invite")).Post("/invitations", h.createInvitation)
+		pr.With(h.authz.Require("member.invite")).Delete("/invitations/{id}", h.revokeInvitation)
 	})
 }
 
@@ -254,6 +256,21 @@ func (h *Handler) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---------- helpers ----------
+
+func (h *Handler) listInvitations(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	items, err := h.svc.ListPendingInvitations(r.Context(), p.OrgID)
+	h.respond(w, r, http.StatusOK, map[string]any{"items": items}, err)
+}
+
+func (h *Handler) revokeInvitation(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	if err := h.svc.RevokeInvitation(r.Context(), p, chi.URLParam(r, "id")); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
 
 func (h *Handler) respond(w http.ResponseWriter, r *http.Request, okStatus int, v any, err error) {
 	if err != nil {
