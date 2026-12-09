@@ -13,6 +13,17 @@ export function useInbox(enabled = true) {
   });
 }
 
+export function useInboxCount(enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: approvalKeys.inboxCount(),
+    queryFn: ({ signal }) => api<{ count: number }>("/approvals/inbox/count", { signal }),
+    select: (d) => d.count,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  });
+}
+
 // Apakah saya punya tugas approval aktif pada PR ini? Difilter di server (bukan dari halaman pertama inbox).
 export function useMyApprovalTask(prId: string, enabled: boolean) {
   return useQuery({

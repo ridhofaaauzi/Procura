@@ -14,6 +14,7 @@ import { NAV_ITEMS, groupNav } from "@/lib/navigation";
 import { PERM, canAny } from "@/lib/permissions";
 import { useTheme } from "@/providers/theme";
 import { cn } from "@/lib/utils";
+import { useInboxCount } from "@/features/approval/queries";
 import { useSubscription } from "@/features/billing/queries";
 import { useUnreadCount } from "@/features/notification/queries";
 
@@ -64,6 +65,7 @@ function SidebarContent({ onNavigate }: NavProps) {
   const memberships = me?.memberships ?? [];
 
   const unreadCount = useUnreadCount().data ?? 0;
+  const pendingApprovalCount = useInboxCount(can(PERM.PR_APPROVE)).data ?? 0;
   const groups = groupNav(NAV_ITEMS.filter((n) => canAny(can, n.access)));
   const roleLabel = activeRole ? (ROLE_LABEL[activeRole] ?? activeRole) : "";
 
@@ -138,6 +140,14 @@ function SidebarContent({ onNavigate }: NavProps) {
                   <>
                     <Icon className={cn("size-4 shrink-0 transition-colors", isActive ? "text-primary" : "text-muted-foreground group-hover:text-foreground")} />
                     <span className="flex-1 truncate">{label}</span>
+                    {to === "/approvals" && pendingApprovalCount > 0 && (
+                      <span
+                        className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-semibold leading-none text-white"
+                        aria-label={`${pendingApprovalCount} menunggu persetujuan`}
+                      >
+                        {pendingApprovalCount > 99 ? "99+" : pendingApprovalCount}
+                      </span>
+                    )}
                     {to === "/notifications" && unreadCount > 0 && (
                       <span
                         className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold leading-none text-primary-foreground"

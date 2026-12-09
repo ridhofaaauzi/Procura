@@ -486,6 +486,18 @@ type InboxPage struct {
 	NextCursor string      `json:"next_cursor,omitempty"`
 }
 
+// InboxCount mengembalikan jumlah tugas approval aktif milik pemanggil untuk badge sidebar.
+func (s *Service) InboxCount(ctx context.Context, p auth.Principal) (int, error) {
+	var count int
+	err := s.db.QueryRow(ctx, `SELECT count(*)
+		FROM approval_tasks t
+		JOIN approval_cycles c ON c.organization_id=t.organization_id AND c.id=t.cycle_id AND c.status='in_progress'
+		JOIN approval_cycle_stages s ON s.organization_id=t.organization_id AND s.id=t.stage_id AND s.status='active'
+		WHERE t.organization_id=$1 AND t.membership_id=$2 AND t.status='pending'`,
+		p.OrgID, p.MembershipID).Scan(&count)
+	return count, err
+}
+
 // Inbox: tugas approval milik pemanggil yang saat ini dapat dikerjakan (stage aktif, belum diputuskan).
 func (s *Service) Inbox(ctx context.Context, p auth.Principal, limit int, cursor, prID string) (*InboxPage, error) {
 	limit = dbx.ClampLimit(limit)

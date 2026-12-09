@@ -31,6 +31,7 @@ func (h *Handler) Mount(r chi.Router, authn func(http.Handler) http.Handler, req
 
 		approve := require("pr.approve")
 		g.With(approve).Get("/approvals/inbox", h.inbox)
+		g.With(approve).Get("/approvals/inbox/count", h.inboxCount)
 		g.With(approve).Post("/purchase-requests/{id}/approve", h.approve)
 		g.With(approve).Post("/purchase-requests/{id}/reject", h.reject)
 	})
@@ -66,6 +67,12 @@ func (h *Handler) deleteDepartment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) inboxCount(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	count, err := h.svc.InboxCount(r.Context(), p)
+	h.respond(w, r, http.StatusOK, map[string]int{"count": count}, err)
 }
 
 func (h *Handler) inbox(w http.ResponseWriter, r *http.Request) {
